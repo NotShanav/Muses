@@ -73,8 +73,7 @@ internal enum class DesktopSettingsPage {
     STUDIO_COLOURS,
     STUDIO_PRESETS,
     PILL_STUDIO,
-    // STUDIO G2 hook: Settings > Advanced > Glass lab.
-    GLASS_LAB,
+    // LIQUID L5 hook: GLASS_LAB removed with the Glass Lab.
     EQUALIZER,
     AUDIO_OUTPUT,
     LISTEN_TOGETHER,

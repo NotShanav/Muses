@@ -357,24 +357,15 @@ internal fun DesktopPillStudioPage(
                                 } }
                                 item {
                                     Text(
-                                        if (DesktopGlassShader.available) "Liquid glass bends the window behind the rim of the pill. Glass is the same frosted pane without the bending. Both keep the text readable; Classic is the dark pill. Refraction, bevel, magnify and dispersion only affect Liquid."
-                                        else "The bending shader is not available here, so Liquid shows as Glass (frosted). The sliders below still save.",
+                                        if (DesktopGlassShader.available) "Liquid glass bends and refracts everything behind the pill and merges with nearby glass. Glass is the same frosted pane without the bending. Both keep the text readable; Classic is the dark pill. The glass material itself is fixed."
+                                        else "The bending shader is not available here, so Liquid shows as Glass (frosted).",
                                         color = DesktopSecondary, style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
                                 if (draft.pillMaterial == DesktopPillMaterial.CLASSIC) {
                                     item { Text("Classic background", style = MaterialTheme.typography.titleSmall) }
                                     item { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { DesktopMiniPlayerMaterial.entries.forEach { option -> FilterChip(selected = draft.material == option, onClick = { edit { it.copy(material = option) } }, label = { Text(option.name.lowercase().replaceFirstChar(Char::uppercase)) }) } } }
-                                } else {
-                                    item { Text("Liquid glass", style = MaterialTheme.typography.titleSmall) }
-                                    items(PillGlassFields, key = { it.label }) { field ->
-                                        val current = field.get(draft.glass)
-                                        PillStudioSlider(field.label, current, field.range, field.unit.let { unit -> "${(current * 100f).roundToInt() / 100f}$unit" }) { value ->
-                                            edit { it.copy(glass = field.set(it.glass, value)) }
-                                        }
-                                    }
-                                    item { TextButton(onClick = { edit { it.copy(glass = DesktopGlassParams.Default) } }) { Text("Reset glass") } }
-                                }
+                                } // LIQUID L5 hook: the glass sliders and "Reset glass" are gone, the material is fixed (DesktopLiquidMaterial)
                                 item { Text("Shape and size", style = MaterialTheme.typography.titleSmall) }
                                 item { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { DesktopPillShape.entries.forEach { option -> FilterChip(selected = draft.shape == option, onClick = { edit { it.copy(shape = option) } }, label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) }) } } }
                                 item { PillStudioSlider("Corner radius", draft.cornerRadius.toFloat(), 0f..48f, "${draft.cornerRadius} dp") { value -> edit { it.copy(cornerRadius = value.roundToInt()) } } }
@@ -598,29 +589,6 @@ private enum class PillStudioTab(val label: String) {
     ARTWORK("Artwork"),
     PRESETS("Presets"),
 }
-
-/** One slider per [DesktopGlassParams] field; the ranges are the params' own, so the sliders cannot leave them. */
-private class PillGlassField(
-    val label: String,
-    val range: ClosedFloatingPointRange<Float>,
-    val unit: String,
-    val get: (DesktopGlassParams) -> Float,
-    val set: (DesktopGlassParams, Float) -> DesktopGlassParams,
-)
-
-private val PillGlassFields = listOf(
-    PillGlassField("Refraction", DesktopGlassParams.REFRACTION, "", { it.refraction }, { p, v -> p.copy(refraction = v) }),
-    PillGlassField("Bevel width", DesktopGlassParams.BEVEL_DP, " dp", { it.bevelDp }, { p, v -> p.copy(bevelDp = v) }),
-    PillGlassField("Magnify", DesktopGlassParams.MAGNIFY, "", { it.magnify }, { p, v -> p.copy(magnify = v) }),
-    PillGlassField("Dispersion", DesktopGlassParams.DISPERSION, "", { it.dispersion }, { p, v -> p.copy(dispersion = v) }),
-    PillGlassField("Frost", DesktopGlassParams.FROST, "", { it.frost }, { p, v -> p.copy(frost = v) }),
-    PillGlassField("Blur", DesktopGlassParams.BLUR_DP, " dp", { it.blurDp }, { p, v -> p.copy(blurDp = v) }),
-    PillGlassField("Specular", DesktopGlassParams.SPECULAR, "", { it.specular }, { p, v -> p.copy(specular = v) }),
-    PillGlassField("Glass rim", DesktopGlassParams.RIM, "", { it.rim }, { p, v -> p.copy(rim = v) }),
-    PillGlassField("Tint", DesktopGlassParams.TINT_ALPHA, "", { it.tintAlpha }, { p, v -> p.copy(tintAlpha = v) }),
-    PillGlassField("Light angle", DesktopGlassParams.LIGHT_ANGLE_DEG, "\u00B0", { it.lightAngleDeg }, { p, v -> p.copy(lightAngleDeg = v) }),
-    PillGlassField("Album colour", DesktopGlassParams.ALBUM_INFLUENCE, "", { it.albumInfluence }, { p, v -> p.copy(albumInfluence = v) }),
-)
 
 @Composable
 private fun PillStudioSwitchRow(title: String, subtitle: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {

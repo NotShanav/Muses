@@ -66,6 +66,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -4083,12 +4084,6 @@ fun BitChordDesktopApp() {
                                     onOpenHomeSections = { overlays.settingsPage = DesktopSettingsPage.HOME_SECTIONS },
                                     onOpenCustomiseHub = { overlays.settingsPage = DesktopSettingsPage.CUSTOMISE_HUB },
                                     onOpenPillStudio = { overlays.settingsPage = DesktopSettingsPage.PILL_STUDIO },
-                                    onOpenGlassLab = { overlays.settingsPage = DesktopSettingsPage.GLASS_LAB }, // STUDIO G2 hook
-                                )
-                                // STUDIO G2 hook: the glass lab page.
-                                DesktopSettingsPage.GLASS_LAB -> DesktopGlassLabPage(
-                                    artworkUrl = selectedSong?.thumbnailUrl,
-                                    onDismiss = ::goBack,
                                 )
                                 DesktopSettingsPage.HOME_SECTIONS -> DesktopHomeSectionManagerPage(onDismiss = ::goBack)
                                 // STUDIO S2 hook: the Customise hub is now the Studio landing page (old DesktopCustomiseHubPage is kept, unused).
@@ -4619,20 +4614,53 @@ private fun DesktopTopBar(
                 if (!narrow && destination == DesktopDestination.LISTEN_NOW) DesktopSpringButton(onClick = onOpenHomeSections, size = buttonSize) {
                     Icon(Icons.Rounded.Tune, "Customise Home", tint = DesktopSecondary, modifier = Modifier.size(19.dp))
                 }
-                Box(Modifier.height(40.dp.forTouch())) {
-                    Box(
-                        Modifier.align(Alignment.CenterStart).width(tabWidth).fillMaxHeight()
-                            .graphicsLayer { translationX = slide * tabWidth.toPx() }
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(DesktopAccent.copy(alpha = 0.20f))
-                            .glassOverlay(RoundedCornerShape(percent = 50)), // UI U9 hook: liquid glass on the top-nav selector
-                    )
+                val liquidChrome = rememberDesktopLiquidChromeActive() // LIQUID L4 hook
+                val tabPress = remember { List(tabs.size) { MutableInteractionSource() } } // LIQUID L4 hook
+                val tabPressStates = tabPress.map { it.collectIsPressedAsState().value } // LIQUID L4 hook
+                val navPressed = tabPressStates.any { it } // LIQUID L4 hook
+                Box(
+                    Modifier.height(40.dp.forTouch())
+                        .then( // LIQUID L4 hook: the tab group is one liquid piece; the selector is a second piece that fuses with it
+                            if (liquidChrome) Modifier.liquidSurface(DesktopLiquidChrome.NAV_ID, DesktopLiquidChrome.CAPSULE_DP.dp, DesktopLiquidChrome.MERGE_DP.dp)
+                            else Modifier,
+                        ),
+                ) {
+                    if (liquidChrome) {
+                        // LIQUID L4 hook: the layout box sits on the active tab and the glass chases it with the follow
+                        // spring; the accent tint is shifted back by (slide - index) so it moves once, not twice.
+                        Box(
+                            Modifier.align(Alignment.CenterStart).width(tabWidth).fillMaxHeight()
+                                .offset { IntOffset(DesktopLiquidChrome.selectorOffsetPx(activeIndex, tabWidth.toPx()), 0) }
+                                .liquidSurface(
+                                    DesktopLiquidChrome.NAV_SELECTION_ID,
+                                    DesktopLiquidChrome.CAPSULE_DP.dp,
+                                    DesktopLiquidChrome.MERGE_DP.dp,
+                                    follow = true,
+                                    pressed = navPressed,
+                                ),
+                        ) {
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .graphicsLayer { translationX = DesktopLiquidChrome.tintTranslationPx(slide, activeIndex, tabWidth.toPx()) }
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(DesktopAccent.copy(alpha = 0.20f)),
+                            )
+                        }
+                    } else {
+                        Box(
+                            Modifier.align(Alignment.CenterStart).width(tabWidth).fillMaxHeight()
+                                .graphicsLayer { translationX = slide * tabWidth.toPx() }
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(DesktopAccent.copy(alpha = 0.20f))
+                                .glassOverlay(RoundedCornerShape(percent = 50)), // UI U9 hook: liquid glass on the top-nav selector
+                        )
+                    }
                     Row {
-                        tabs.forEach { (tab, label) ->
+                        tabs.forEachIndexed { index, (tab, label) ->
                             val active = destination == tab
                             Box(
                                 Modifier.width(tabWidth).fillMaxHeight().clip(RoundedCornerShape(percent = 50))
-                                    .clickable(onClick = { onDestinationSelected(tab) })
+                                    .clickable(interactionSource = tabPress[index], indication = LocalIndication.current, onClick = { onDestinationSelected(tab) }) // LIQUID L4 hook
                                     .padding(horizontal = 9.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -5257,7 +5285,7 @@ private fun DesktopLegacyFloatingNavigation(
     val selected = tabs.firstOrNull { it.first == destination }?.first ?: DesktopDestination.LIBRARY
     val shape = RoundedCornerShape(percent = 50)
     Surface(
-        modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(shape).desktopBarGlass(shape),
+        modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(shape).desktopBarGlass(shape, liquidId = DesktopLiquidChrome.BAR_BOTTOM_NAV_ID), // LIQUID L4 hook
         shape = shape,
         color = Color.Transparent,
         tonalElevation = 0.dp,
@@ -5289,7 +5317,7 @@ private fun DesktopLegacyMiniPlayer(
 ) {
     val shape = RoundedCornerShape(percent = 50)
     Row(
-        Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(shape).desktopBarGlass(shape)
+        Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(shape).desktopBarGlass(shape, liquidId = DesktopLiquidChrome.BAR_MINI_ID) // LIQUID L4 hook
             .fluidClickable(onExpand).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -5403,6 +5431,7 @@ private fun DesktopFrame(
     val haze = remember { HazeState() }
     // STUDIO G2 hook: what the liquid glass refracts; records nothing until a glass surface exists.
     val glassState = rememberDesktopGlassState()
+    val liquidRegistry = rememberDesktopLiquidRegistry() // LIQUID L2 hook
     // With a system material active, the window stays clear under its chrome. The app-background
     // preference decides whether the page and side column also stay clear or retain their solid
     // gray ground.
@@ -5414,7 +5443,7 @@ private fun DesktopFrame(
     val glass = material != DesktopBackdrop.OFF
     // Fluidity always lets the material through the page too: the glow is the page's background.
     val materialBehindApp = glass && (appBackground || fluid)
-    CompositionLocalProvider(LocalDesktopHaze provides haze, LocalDesktopGlass provides glassState) { // STUDIO G2 hook
+    CompositionLocalProvider(LocalDesktopHaze provides haze, LocalDesktopGlass provides glassState, LocalDesktopLiquid provides liquidRegistry) { // STUDIO G2 hook, LIQUID L2 hook
         Box(modifier.fillMaxSize().artPressTracker().then(if (glass) Modifier else Modifier.background(containerColor))) {
             // Fluidity: one glow across the whole window, title bar and sidebar included. It is
             // deliberately not a haze source, so the panes above it never re-blur as it moves.
@@ -6225,7 +6254,6 @@ private fun DesktopSettingsScreen(
     onOpenHomeSections: () -> Unit,
     onOpenCustomiseHub: () -> Unit,
     onOpenPillStudio: () -> Unit,
-    onOpenGlassLab: () -> Unit = {}, // STUDIO G2 hook
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
     val sourceProbeKey = sourceConfigs
@@ -6762,13 +6790,6 @@ private fun DesktopSettingsScreen(
                         onClick = onOpenPillStudio,
                     )
                 }
-                SettingsGroup(DesktopStrings["settings_appearance_glass", "Glass"]) { // UI U8 hook
-                    SettingsNavigationRow(
-                        title = "Glass Lab",
-                        subtitle = "Tune the liquid-glass material and see whether the shader works on this PC",
-                        onClick = onOpenGlassLab,
-                    )
-                }
                 SettingsGroup(DesktopStrings["settings_appearance_advanced", "Advanced appearance"]) { // UI U8 hook
                     SettingsNavigationRow(
                         title = "Advanced appearance",
@@ -7145,12 +7166,6 @@ private fun DesktopSettingsScreen(
                         DesktopStrings["show_nerd_stats_subtitle", "Codec, bitrate and sample rate on the player"],
                         showNerdStats,
                         onShowNerdStatsChange,
-                    )
-                    // STUDIO G2 hook: the liquid-glass shader's test page.
-                    SettingsNavigationRow(
-                        title = "Glass lab (experimental)",
-                        subtitle = "Tune the liquid-glass material and see whether the shader works on this PC",
-                        onClick = onOpenGlassLab,
                     )
                 }
                 // VOICE V4 hook: the Experimental group (voice commands), inside the Advanced category.
@@ -8503,8 +8518,9 @@ private fun Song.isNowPlaying(): Boolean = isSameTrackAs(LocalNowPlaying.current
 
 /** The frosted pane the floating bars are made of. */
 @Composable
-internal fun Modifier.desktopBarGlass(shape: Shape, customRim: Float? = null, liquid: Boolean = true): Modifier {
+internal fun Modifier.desktopBarGlass(shape: Shape, customRim: Float? = null, liquid: Boolean = true, liquidId: String? = null): Modifier {
     val fluid by DesktopFluiditySettings.enabled.collectAsState()
+    val liquidChrome = rememberDesktopLiquidChromeActive() // LIQUID L4 hook
     val barBase = if (fluid) {
         if (customRim == null) fluidGlass(shape, tint = 0.58f)
         else fluidGlass(shape, tint = 0.58f, rimWidth = 0.dp)
@@ -8514,7 +8530,13 @@ internal fun Modifier.desktopBarGlass(shape: Shape, customRim: Float? = null, li
         if (customRim == null) surface.border(0.5.dp, DesktopBarEdge, shape)
         else surface.border(1.dp, Color.White.copy(alpha = customRim.coerceIn(0f, 0.7f)), shape)
     }
-    return if (liquid) barBase.glassOverlay(shape) else barBase // UI U9 hook
+    // LIQUID L4 hook: a floating capsule bar (it passes liquidId) uses the liquid engine in Liquid mode; everything
+    // else (full-width chrome, Glass, Classic) keeps the overlay exactly as before.
+    return when {
+        !liquid -> barBase
+        liquidId != null && liquidChrome -> barBase.liquidSurface(liquidId, DesktopLiquidChrome.CAPSULE_DP.dp, DesktopLiquidChrome.MERGE_DP.dp)
+        else -> barBase.glassOverlay(shape) // UI U9 hook
+    }
 }
 
 /** The edge of a chrome pane that meets the page, and so has to dissolve into it. */

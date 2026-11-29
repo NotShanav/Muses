@@ -22,11 +22,39 @@ class DesktopLiquidPillTest {
     }
 
     @Test
-    fun theBendingOverlayNeedsLiquidAndAWorkingShader() {
-        assertTrue(desktopLiquidEdgeActive(DesktopPillMaterial.LIQUID_GLASS, true))
-        assertFalse(desktopLiquidEdgeActive(DesktopPillMaterial.LIQUID_GLASS, false))
-        assertFalse(desktopLiquidEdgeActive(DesktopPillMaterial.GLASS, true))
-        assertFalse(desktopLiquidEdgeActive(DesktopPillMaterial.CLASSIC, true))
+    fun theLiquidEngineNeedsLiquidAWorkingShaderAndAReadyHost() { // LIQUID L3
+        assertTrue(desktopLiquidEngineActive(DesktopPillMaterial.LIQUID_GLASS, true, false))
+        assertFalse(desktopLiquidEngineActive(DesktopPillMaterial.LIQUID_GLASS, false, false))
+        assertFalse(desktopLiquidEngineActive(DesktopPillMaterial.LIQUID_GLASS, true, true))
+        assertFalse(desktopLiquidEngineActive(DesktopPillMaterial.LIQUID_GLASS, true, false, hostReady = false))
+        // Glass is the frosted pane alone and Classic the classic pill: never the engine
+        assertFalse(desktopLiquidEngineActive(DesktopPillMaterial.GLASS, true, false))
+        assertFalse(desktopLiquidEngineActive(DesktopPillMaterial.CLASSIC, true, false))
+    }
+
+    @Test
+    fun everyMaterialMapsToOneOfThreeLooks() { // LIQUID L3
+        val glass = DesktopMiniPlayerMaterial.GLASS
+        // LIQUID: liquid pill + engine; GLASS: liquid pill, frosted pane only; CLASSIC: classic pill
+        assertTrue(desktopLiquidPillActive(DesktopPillMaterial.LIQUID_GLASS, glass) && desktopLiquidEngineActive(DesktopPillMaterial.LIQUID_GLASS, true, false))
+        assertTrue(desktopLiquidPillActive(DesktopPillMaterial.GLASS, glass) && !desktopLiquidEngineActive(DesktopPillMaterial.GLASS, true, false))
+        assertFalse(desktopLiquidPillActive(DesktopPillMaterial.CLASSIC, glass))
+    }
+
+    @Test
+    fun liquidRadiusFollowsThePillShape() { // LIQUID L3
+        assertEquals(999f, desktopLiquidPillRadiusDp(DesktopPillShape.PILL, 12, 8, 72f))
+        assertEquals(12f, desktopLiquidPillRadiusDp(DesktopPillShape.ROUNDED_RECTANGLE, 12, 8, 72f))
+        assertEquals(48f, desktopLiquidPillRadiusDp(DesktopPillShape.ROUNDED_RECTANGLE, 99, 8, 72f))
+        assertEquals(8f, desktopLiquidPillRadiusDp(DesktopPillShape.CUSTOM_RADIUS, 12, 8, 72f))
+        assertEquals(0f, desktopLiquidPillRadiusDp(DesktopPillShape.CUSTOM_RADIUS, 12, -3, 72f))
+        assertEquals(72f * 0.36f, desktopLiquidPillRadiusDp(DesktopPillShape.SQUIRCLE, 12, 8, 72f), 1e-4f)
+        assertEquals(72f * 0.36f, desktopLiquidPillRadiusDp(DesktopPillShape.SQUIRCLE, 12, 8, Float.NaN), 1e-4f)
+    }
+
+    @Test
+    fun textScrimStaysThin() { // LIQUID L3
+        assertTrue(LIQUID_TEXT_SCRIM_ALPHA in 0.05f..0.3f)
     }
 
     @Test

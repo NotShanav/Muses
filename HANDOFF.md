@@ -1836,3 +1836,160 @@ Assumptions: the web player has no "source" or device name, so the text is alway
 Verified: node syntax check of now.js, CSS brace count. Not run in a browser, not compiled.
 Deferred: real source name ("Playing from <playlist>"), output device picker, lyrics fade between lines.
 
+
+## LIQUID L1: shader + math + tests (NOT compiled, tests NOT run)
+### Did
+New files only, nothing wired, nothing visible changes: the liquid SkSL and its guarded builder, the pure maths (clustering, SDF mirror, uniform packing) with the single constants object, and unit tests. Shader is a port of `design/liquid-reference/LiquidGlass.kt` (MIT, retro7/liquid-glass-windows), adapted as an overlay: shadow alpha outside, opaque glass inside (premultiplied).
+### Files
+- `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopLiquidMath.kt` (`DesktopLiquidMaterial`, `LiquidShapeSpec`, `LiquidBounds`, `DesktopLiquidMath`)
+- `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopLiquidShader.kt` (`DesktopLiquidShader`)
+- `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopLiquidMathTest.kt`
+### Real signatures (earlier parcel wins over the plan's contract; L2 to L4 use these)
+```
+internal object DesktopLiquidMaterial { REFRACTION=2.0f FALLOFF=1.35f DISPERSION=0.03f BEZEL_DP=11f FROST=0.4f BLUR_SIGMA_PX=12f
+  TINT_R/G/B=0.124/0.124/0.132 TINT_AMOUNT=0.62f SATURATION=1.35f SPECULAR=1f SHADOW=0.3f LIGHT_X=0f LIGHT_Y=-1f
+  SHADOW_REACH_DP=28f /* added */ }
+internal data class LiquidShapeSpec(id: String, left, top, right, bottom, radius, merge: Float)   // root px, radius and merge in px
+internal data class LiquidBounds(left, top, right, bottom: Float) { width; height }                // added
+internal object DesktopLiquidMath {
+  MAX_SHAPES = 4; UNIFORM_NAMES; UNIFORM_WIDTHS; UNIFORM_LENGTH (= 53)
+  fun safeDensity(density: Float): Float
+  fun sanitize(s: LiquidShapeSpec): LiquidShapeSpec?        // null for NaN/infinite/empty rect
+  fun gap(a, b): Float
+  fun clusters(shapes: List<LiquidShapeSpec>): List<List<LiquidShapeSpec>>   // returns sanitized specs, max 4 per cluster
+  fun sdRoundBox(px, py, cx, cy, hw, hh, r): Float
+  fun smoothMin(a, b, k): Float
+  fun fieldDistance(cluster, px, py): Float
+  fun marginPx(density): Float                               // 2 * blur sigma + shadow reach, in px
+  fun boundsOf(cluster, marginPx): LiquidBounds?             // union rect grown by the margin
+  fun uniformsFor(cluster, originX, originY, density, layerWidth = 1f, layerHeight = 1f, out = FloatArray(UNIFORM_LENGTH)): FloatArray }
+internal object DesktopLiquidShader {
+  const val SKSL; val available: Boolean; val error: String?; fun reportFailure(message: String)
+  fun effect(cluster: List<LiquidShapeSpec>, density: Float, originX: Float, originY: Float, layerWidth: Float, layerHeight: Float): RenderEffect? }
+```
+`effect` takes the layer size in px as two extra parameters (the origin rescue needs it). L2: origin = top-left of `DesktopLiquidMath.boundsOf(cluster, marginPx(density))`, layer size = its width and height. The blur sigma is `BLUR_SIGMA_PX * density`.
+### Decisions
+- Cluster join rule: Euclidean gap between rectangles < larger merge of the two (strict, so touching shapes with merge 0 do not join); chains join through a middle shape; the 5th piece of a chain stays alone (max 4).
+- Shape radius is capped to half the short side; a NaN radius becomes that maximum, a NaN or negative merge becomes 0; unusable shapes are dropped by `clusters`.
+- Interior outside the bezel shows the unbent, frosted, tinted picture (rim-weighted model as in the reference); no `time` input, no shimmer.
+- Early out: pixels with field distance > `SHADOW_REACH_DP * density` return transparent before any child sample.
+- The reference's tint 0.72 / blur 18 are replaced by the plan's 0.62 / 12; light direction is normalised in the packer.
+- `DesktopLiquidShader.error` exists for logs only (Glass Lab is removed in L5; it is not read by the Lab).
+### Verified
+NOT compiled, tests NOT run. Brace and paren counts of the three files balance. SkSL checked by eye against the working `DesktopGlassShader` pattern (same APIs and imports); every uniform name is declared and used (a test checks this). Test values were worked out by hand.
+### Deferred
+Everything visual (L2 to L5). Whether SkSL compiles on the owner's Skia is unknown until CI/run; if it does not, `available` is false and the frosted look stays.
+### Exact next step
+L2: `DesktopLiquidRegistry.kt`, `DesktopLiquidSurface.kt`, `DesktopLiquidMotion.kt`, one `// LIQUID L2 hook` in `DesktopApp.kt` near `rememberDesktopGlassState()`.
+
+## LIQUID L2: registry + cluster surface + motion (NOT compiled, tests NOT run)
+### Did
+`Modifier.liquidSurface` now exists and compiles against L1's real signatures; no call site uses it, so nothing visible changes. One hook in `DesktopApp.kt` creates the registry and provides it next to `LocalDesktopGlass`.
+### Files
+New: `DesktopLiquidRegistry.kt` (`DesktopLiquidRegistry`, `LocalDesktopLiquid`, `rememberDesktopLiquidRegistry`), `DesktopLiquidMotion.kt` (`DesktopLiquidMotion`), `DesktopLiquidSurface.kt` (`liquidSurface`, `DesktopLiquidClip`), test `DesktopLiquidRegistryTest.kt` (registry, swell geometry, clip inflation).
+Edited: `DesktopApp.kt`, two lines marked `// LIQUID L2 hook` (~5406 `val liquidRegistry = rememberDesktopLiquidRegistry()`, ~5418 `LocalDesktopLiquid provides liquidRegistry` added to the existing `CompositionLocalProvider`). Brace counts of the edit are unchanged (no braces added).
+### Signatures (L3/L4 call only the first)
+```
+@Composable internal fun Modifier.liquidSurface(id: String, radius: Dp, merge: Dp = 40.dp, pressed: Boolean = false, follow: Boolean = false): Modifier
+internal class DesktopLiquidRegistry { var version; val size; update(spec): Boolean; remove(id): Boolean; rawOf(id); clusters(); clusterOf(id) }
+internal val LocalDesktopLiquid: ProvidableCompositionLocal<DesktopLiquidRegistry?>
+internal object DesktopLiquidMotion { swellSpec(pressed, reduce); followSpec(reduce); registered(...); GROW_X_DP=7 GROW_Y_DP=3 }
+internal object DesktopLiquidClip { fun inflate(own, cluster, marginPx): Float }
+```
+`radius` is in dp and is capped to half the short side, so pass a huge value (for example `999.dp`) for a capsule ("50%").
+### Decisions
+- Fallback: no registry, no glass state, `reduceDynamicBlur` or `DesktopLiquidShader.available == false` returns `this`; the caller keeps its frosted pane. While the window is hidden (`suspended`) or nothing is recorded yet, the surface draws content only.
+- Registry holds the ANIMATED rectangle (layout rect or the chasing rect, grown by the swell); `version` is bumped only when a spec really changed, and is read only inside `drawWithContent`, so a moving piece redraws glass without recomposition.
+- Swell: `Animatable<Float>`, spring 0.48/420 down, 0.62/300 up; geometry clamped to -0.35..1.6 of the growth so a bounce never inverts a small piece. `follow`: `Animatable<Rect>` spring 0.64/240, first non-empty rect is snapped. Both go through `MusesMotion.resolve`, so "Reduce animation" gives the 120 ms tween with no overshoot. A new layout rect while chasing re-targets the running animation (interruptible, velocity kept).
+- Deviation from the plan's draw rule ("clip to own rect inflated by merge/2"): a piece alone in its blob draws the whole shadow (margin); a piece in a blob inflates by min(merge/2, half the gap to its nearest neighbour + 1 px), so its glass never lands on a neighbour's content (draw order is not controlled). Cost: the outer shadow of a clustered piece is shorter than a solo one.
+- One small `GraphicsLayer` per surface (cluster bounds + 2 x blur sigma + shadow reach, floor/ceil to whole px, skipped above 8192 px). Two pieces of one blob each render the same cluster layer; the effect is rebuilt only when the cluster list instance (registry change) or the density changes, and the picture is re-recorded only when the sources' `revision` moved.
+- `acquire()/release()` on `DesktopGlassState` as `glassSurface` does; the registry id is removed on dispose.
+### Verified
+NOT compiled, tests NOT run. Brace and paren counts balance in all four new files. APIs copied from `glassSurface` (`record`, `drawLayer`, `translate`, `rememberGraphicsLayer`) and the vendored `recordLayer` (`layer.record(IntSize)`). Not sure without a compiler: `Rect.VectorConverter` import (`androidx.compose.animation.core.VectorConverter`), `Animatable.animateTo(target, spec) { block }`, `spring<Rect>(visibilityThreshold = ...)`. If CI names one of them, fix it there.
+### Deferred
+Visuals and tuning (L3 to L5); sharing one cluster layer between pieces of the same blob (perf, only if CPU shows it).
+### Exact next step
+L3: edit `DesktopLiquidPill.kt` and `DesktopLiquidPillTest.kt` (mode mapping, `desktopLiquidEngineActive`, `liquidSurface("pill", ...)` in liquid mode).
+
+## LIQUID L3: the pill (NOT compiled, tests NOT run)
+### Did
+`DesktopLiquidPill` now uses the liquid engine in LIQUID_GLASS mode: `glassPane` + `glassSurface` are replaced by `liquidSurface`. GLASS keeps `glassPane` only (no overlay, no refraction), CLASSIC is untouched (still the classic mini player). Size, position, zones, Pill Studio config and every callback are unchanged.
+### Files
+Edited: `DesktopLiquidPill.kt` (hooks marked `// LIQUID L3 hook`), `DesktopLiquidPillTest.kt`. Removed from `DesktopLiquidPill.kt`: `desktopLiquidEdgeActive` (no other caller) and the unused `rimStrength`/`rimNow`/`edgeOn` locals.
+### Real signatures
+```
+internal fun desktopLiquidEngineActive(pillMaterial, shaderAvailable, reduceBlur, hostReady = true): Boolean   // LIQUID_GLASS && shader && !reduceBlur && host
+internal fun desktopLiquidPillRadiusDp(shape: DesktopPillShape, roundedDp: Int, customDp: Int, heightDp: Float): Float   // PILL = 999 (capsule)
+internal const val LIQUID_TEXT_SCRIM_ALPHA = 0.18f
+```
+`desktopLiquidPillActive` is unchanged and still means "use DesktopLiquidPill" (LIQUID_GLASS or GLASS, with the GLASS mini material).
+### Decisions
+- Engine id is `"pill"`; the Pill Studio preview (`configOverride != null`) uses `"pill-preview"` so the two never share a registry id. `merge = 40.dp`; `pressed = pressed || seekDragging` (a new flag set by the seek bar's drag start/end/cancel).
+- `hostReady` = both `LocalDesktopLiquid` and `LocalDesktopGlass` are provided; without them `liquidSurface` would return `this` and leave an unpainted pill, so the pill takes the frosted path instead. A runtime shader failure flips `available` and the pill recomposes into `glassPane`.
+- Order in the modifier chain: `background(LiquidTint 55 %)` -> `liquidSurface` -> `clip(shape)`. The clip is AFTER the glass so only the content is clipped and the shadow and the swell can reach outside the node; the smoked fill only shows until the first picture is recorded (the glass is opaque inside). If the dock's parent clips to bounds, the shadow will be cut there (check in screenshots).
+- The old press squish (`pill.pressSquish`) is off in engine mode (the swell replaces it; both together would fight). Hover scale 1.015 stays.
+- Readability on white cover art, reasoned: glass colour = 62 % tint (0.124) + 38 % picture, so a white cover gives about 0.46 grey; the white title is about 4.5:1, the 72 % white artist line about 3:1. A thin black scrim (alpha 0.18, drawn 6 dp x 2 dp past the text column's edges, rounded 10 dp, draw only, no layout change) behind title, artist and progress lifts that to above 4:1. Icons are full white and unchanged. The scrim covers the whole centre column width, so it reads as a faint darker inner band; if it looks wrong, lower `LIQUID_TEXT_SCRIM_ALPHA`.
+- The existing light layer (rim stroke, hover glow, track-change sweep) still draws over the glass; the rim is faint and sits on the shader's own rim light.
+- Round controls inside the pill are unchanged (no extra glass pieces).
+### Verified
+NOT compiled, tests NOT run. Brace and paren counts of `DesktopLiquidPill.kt` balance. Tests: new engine gating, mode mapping, radius mapping, scrim range; old `theBendingOverlay...` test replaced; the other tests are unchanged. `glassSurface` and `glassOverlay` still have callers (top nav, bars, Glass Lab) until L4/L5.
+### Deferred
+Visual tuning from screenshots; whether `.clip` placement lets the pill shadow show in the real dock.
+### Exact next step
+L4: `DesktopApp.kt` ~4600-4640 (top nav, selector blob with `follow = true`) and ~8506 (`desktopBarGlass`, floating bars only).
+
+## LIQUID L4: top nav, selector blob, floating bars (NOT compiled, tests NOT run)
+### Did
+In Liquid mode the Home/Explore/Library group is one liquid piece (`"nav"`), the sliding selector is a second piece (`"navSelection"`, `follow = true`, pressed while a tab is held) that chases the active tab and fuses with the group as a blob, and the two floating capsule bars use `liquidSurface` instead of `glassOverlay`. Glass and Classic are unchanged.
+### Files
+New: `DesktopLiquidChrome.kt` (`DesktopLiquidChrome` ids/constants/pure maths, `rememberDesktopLiquidChromeActive()`), test `DesktopLiquidChromeTest.kt`.
+Edited: `DesktopApp.kt`, 11 lines marked `// LIQUID L4 hook` (+ import `androidx.compose.foundation.LocalIndication`): top-nav tab group (~4627-4680), `desktopBarGlass` (new param `liquidId: String? = null`), the bottom-nav capsule (`"bar:nav"`) and the mini capsule bar (`"bar:mini"`).
+### Deleted
+None.
+### Decisions
+- Gate: `desktopLiquidEngineActive(custom.pillConfig.pillMaterial, DesktopLiquidShader.available, reduceDynamicBlur, host ready)`, the same rule as the pill. When false, the old code runs unchanged (selector keeps `glassOverlay`, bars keep `glassOverlay`), so Glass, Classic, reduced blur and a shader failure look exactly as before.
+- No double motion: in engine mode the selector's layout box is offset to the active tab (`selectorOffsetPx`), the glass chases it with L2's follow spring, and the accent tint (20 %) is a child shifted by `(slide - activeIndex) * tabWidth`, so it rides the existing `slide` spring. The old `graphicsLayer` translation is used only in the fallback branch. The tint spring and the glass spring are two springs with similar feel, not the same one; if they visibly disagree, tune in L5.
+- Press: one `MutableInteractionSource` per tab, `pressed` = any tab held. The tab `clickable` now passes `indication = LocalIndication.current` (same default as before).
+- Bars: only callers that pass `liquidId` use the engine (bottom-nav capsule, mini capsule). The mini-player GLASS material (~5110), the 6 dp rounded track box (`liquid = false`) and full-width chrome (`desktopWindowGlass`, sidebar) stay frosted.
+- Ids: `nav`, `navSelection`, `bar:nav`, `bar:mini` (+ L3's `pill`, `pill-preview`), checked unique by a test. Removal on dispose is L2's (`liquidSurface`), not re-verified here (L2 source not in this chat).
+- Radius is a capsule (`999.dp`, capped to half the short side); merge 24 dp.
+### Verified
+NOT compiled, tests NOT run. Brace and paren counts of `DesktopApp.kt` balance (2237/2237, 5139/5139). Signatures taken from the HANDOFF (L2: `liquidSurface(id, radius, merge, pressed, follow)`; L3: `desktopLiquidEngineActive`). Not sure without a compiler: `tabs.forEachIndexed { index, (tab, label) -> }` destructuring, `clickable(interactionSource, indication, onClick)` overload.
+### Deferred
+- Call sites clip BEFORE `desktopBarGlass` (`.clip(shape).desktopBarGlass(...)`), so a bar's outer shadow and swell are cut at its bounds; move the clip after the glass if screenshots show it.
+- Whether the nav group, which had no pane before, reads well as a glass capsule over the chrome; tint/glass spring mismatch; Glass Lab still present (L5).
+### Exact next step
+L5: remove Glass Lab (`DesktopGlassLab.kt`, `DesktopSettingsPage.GLASS_LAB`, settings rows ~6228/6768/7149-7153, page switch ~4086-4089), fixed material, guards, final report.
+### Needs L1 + L2 parcels
+The `Muses-main.zip` given for L4 did not contain L1/L2 (`DesktopLiquidMath/Shader/Registry/Surface/Motion.kt`, the two `// LIQUID L2 hook` lines in `DesktopApp.kt`). L4 compiles only with them applied under it.
+
+## LIQUID L5: Glass Lab removed, fixed material, final report (NOT compiled, tests NOT run)
+### Did
+Removed the Glass Lab everywhere and the Pill Studio glass sliders. The liquid material is now the single constants object `DesktopLiquidMaterial`. Nothing else changed visually.
+### Files
+Edited: `DesktopApp.kt` (also carries all L4 edits; hooks marked `// LIQUID L5 hook` where lines were removed: page branch, `onOpenGlassLab` parameter and call, both settings rows incl. the whole "Glass" group), `DesktopOverlays.kt` (`GLASS_LAB` removed from `DesktopSettingsPage`), `DesktopPillStudio.kt` (sliders, "Reset glass", `PillGlassField(s)` removed; hint text rewritten).
+### Deleted (a zip cannot delete: remove these from the repo)
+- `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopGlassLab.kt`
+### Decisions
+- `DesktopGlassParams` and `DesktopPillConfig.glass` stay in the serialisable config, so old saved JSON still loads; nothing reads them for the liquid material any more. `DesktopGlassParams.Default` is still used by `glassSurface` (frosted fallback).
+- `DesktopGlassShader.error` was read only by the Lab; it is left in place (harmless, `available` still used by Pill Studio, `glassSurface`, pill gating).
+- `glassSurface`, `glassOverlay`, `DesktopGlassShader` are NOT deleted: they are still the fallback path (Glass/Classic bars, nav selector, shader failure, reduced blur). Deferred.
+- The Lab's strings were inline literals, no string-table keys to remove (`settings_appearance_glass` was used only by the removed group).
+- Material picker (Liquid glass | Glass | Classic) and its labels unchanged; Studio presets, Studio hub and every other Studio control untouched.
+### Verified
+NOT compiled, tests NOT run. Brace and paren counts balance in `DesktopApp.kt` (2234/2234, 5133/5133) and `DesktopPillStudio.kt` (370/370, 721/721). grep: no remaining `GlassLab`, `GLASS_LAB`, `onOpenGlassLab` in main or test. Possible new warnings only: unused imports in `DesktopPillStudio.kt`.
+### Safety pass (from the L1 to L4 sections; L1/L2 source was not in this chat, so not re-read)
+- No `time` input or shimmer in the liquid shader (L1 decision). Suspended window / nothing recorded: `liquidSurface` draws content only; reduce-blur or shader failure: surface returns `this` and callers use the frosted path. Ids are removed on dispose (L2). Please confirm all four when CI is green.
+- Frame cost: per cluster one small `GraphicsLayer` (cluster bounds + 2 sigma + shadow reach), early-out for pixels far from any shape, one blurred-picture sample set otherwise. A layer is re-recorded only when a source `revision` moves; the effect is rebuilt only when the cluster list instance or density changes; a moving piece (selector, press swell) redraws the glass without recomposition via the registry `version`.
+### What each mode does
+- Liquid glass: pill, nav group, nav selector, bottom-nav and mini capsule bars use the liquid engine (refraction over the whole surface, rim fringe, specular rim, soft shadow, blobs when pieces are within 24 to 40 dp, springy press and follow).
+- Glass: frosted pane only, no overlay. Classic: classic pill and bars. Reduce animation: springs without overshoot. Reduce dynamic blur or no shader: frosted fallback.
+### Tune after screenshots: `DesktopLiquidMaterial` (DesktopLiquidMath.kt)
+`REFRACTION=2.0` (bend strength), `FALLOFF=1.35` (how fast the bend fades inward), `DISPERSION=0.03` (rainbow rim), `BEZEL_DP=11` (rim width), `FROST=0.4`, `BLUR_SIGMA_PX=12`, `TINT_R/G/B=0.124/0.124/0.132`, `TINT_AMOUNT=0.62` (darkness/opacity), `SATURATION=1.35`, `SPECULAR=1.0`, `SHADOW=0.3`, `SHADOW_REACH_DP=28`, `LIGHT_X/Y=0/-1`. Other knobs: `LIQUID_TEXT_SCRIM_ALPHA=0.18` (DesktopLiquidPill.kt), `DesktopLiquidChrome.MERGE_DP=24`, pill `merge=40.dp`, swell `GROW_X_DP=7 / GROW_Y_DP=3` and springs (DesktopLiquidMotion). Good first screenshots: pill idle, pill pressed, nav with the selector mid-slide.
+### Deferred
+Visual tuning; bars clip before the glass (shadow cut); deleting `glassSurface`/`glassOverlay`/`DesktopGlassShader` once the fallback is no longer needed; unused imports.
+### Exact next step
+Owner: apply L1, L2, L3, L4, L5 parcels in order over the repo, delete `DesktopGlassLab.kt`, push, run the Windows workflow, send the raw compile log and 2 to 3 screenshots to a chat Claude with `HANDOFF.md`.
+
+## LIQUID relay: full-repo merge note
+`Muses-complete.zip` = the owner's repo + L3 + L4 + L5, with the two `// LIQUID L2 hook` lines in `DesktopApp.kt` (`rememberDesktopLiquidRegistry()`, `LocalDesktopLiquid provides liquidRegistry`) re-added by hand because the repo given to L4/L5 lacked the L1/L2 parcels. The L1/L2 FILES are still missing from that repo and must be copied in from the owner's L1/L2 parcels: `DesktopLiquidMath.kt`, `DesktopLiquidShader.kt`, `DesktopLiquidRegistry.kt`, `DesktopLiquidSurface.kt`, `DesktopLiquidMotion.kt`, tests `DesktopLiquidMathTest.kt`, `DesktopLiquidRegistryTest.kt`. Without them the build fails (`liquidSurface`, `LocalDesktopLiquid`, `DesktopLiquidShader` unresolved). NOT compiled.

@@ -88,6 +88,22 @@ import kotlin.math.roundToInt
 /** Dark glass colour under the text, the same family as the classic veil. */
 private val LiquidTint = Color(0xFF080A12)
 
+/**
+ * LIQUID L3: a thin dark rounded scrim drawn just behind the text block, a little past its edges. The liquid
+ * glass shows the cover through only 38 % of its colour, so on white art the grey is about 0.46 and the 72 %
+ * white artist line would sit near 3:1; this scrim brings it back above 4:1. Draw only, no layout change.
+ */
+private fun Modifier.liquidTextScrim(): Modifier = drawBehind {
+    val padX = 6.dp.toPx()
+    val padY = 2.dp.toPx()
+    drawRoundRect(
+        color = Color.Black.copy(alpha = LIQUID_TEXT_SCRIM_ALPHA),
+        topLeft = Offset(-padX, -padY),
+        size = Size(size.width + 2f * padX, size.height + 2f * padY),
+        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+    )
+}
+
 // ----- pure helpers (unit tested) -----
 
 /**
@@ -102,9 +118,29 @@ internal fun desktopLiquidPillActive(
 ): Boolean = (pillMaterial == DesktopPillMaterial.LIQUID_GLASS || pillMaterial == DesktopPillMaterial.GLASS) &&
     miniMaterial == DesktopMiniPlayerMaterial.GLASS
 
-/** True when the refracting overlay is drawn on top of the frosted pane: Liquid material and a working shader. */
-internal fun desktopLiquidEdgeActive(pillMaterial: DesktopPillMaterial, shaderAvailable: Boolean): Boolean =
-    pillMaterial == DesktopPillMaterial.LIQUID_GLASS && shaderAvailable
+/**
+ * LIQUID L3: true when the liquid engine ([liquidSurface]: full refraction, blobs, springs) draws the pill:
+ * only the Liquid material, with a working shader, the dynamic blur not reduced and a host that provides
+ * the glass state and the registry. Glass is the frosted pane alone (no refraction), Classic is the classic
+ * pill; when this is false the pill recomposes into the frosted pane.
+ */
+internal fun desktopLiquidEngineActive(
+    pillMaterial: DesktopPillMaterial,
+    shaderAvailable: Boolean,
+    reduceBlur: Boolean,
+    hostReady: Boolean = true,
+): Boolean = pillMaterial == DesktopPillMaterial.LIQUID_GLASS && shaderAvailable && !reduceBlur && hostReady
+
+/** Corner radius (dp) the liquid engine needs for a pill shape; a huge value means a capsule (capped to half the short side). */
+internal fun desktopLiquidPillRadiusDp(shape: DesktopPillShape, roundedDp: Int, customDp: Int, heightDp: Float): Float = when (shape) {
+    DesktopPillShape.PILL -> 999f
+    DesktopPillShape.ROUNDED_RECTANGLE -> roundedDp.coerceIn(0, 48).toFloat()
+    DesktopPillShape.SQUIRCLE -> (if (heightDp.isNaN() || heightDp.isInfinite()) 72f else heightDp.coerceAtLeast(0f)) * 0.36f
+    DesktopPillShape.CUSTOM_RADIUS -> customDp.coerceIn(0, 48).toFloat()
+}
+
+/** Darkness of the thin scrim behind the title, artist and progress in liquid mode (white cover art keeps the text readable). */
+internal const val LIQUID_TEXT_SCRIM_ALPHA = 0.18f
 
 /** Share of the classic contrast that becomes the lowest tint the glass may have (text stays readable). */
 internal const val LIQUID_TINT_FLOOR_SHARE = 0.55f
@@ -262,14 +298,16 @@ internal fun DesktopLiquidPill(
     val maxWidth by DesktopMiniPlayerAppearance.width.collectAsState()
     val cornerRadius by DesktopMiniPlayerAppearance.cornerRadius.collectAsState()
     val surfaceContrast by DesktopMiniPlayerAppearance.contrast.collectAsState()
-    val rimStrength by DesktopMiniPlayerAppearance.rim.collectAsState()
     val custom by DesktopAdvancedAppearance.config.collectAsState()
     val pill = configOverride ?: custom.pillConfig
     val preview = configOverride != null
     val showShuffle = preview || custom.miniPlayerShowShuffle
     val showRepeat = preview || custom.miniPlayerShowRepeat
     val contrastNow = configOverride?.contrast ?: surfaceContrast
-    val rimNow = configOverride?.rim ?: rimStrength
+    val reduceBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+    val liquidHostReady = LocalDesktopLiquid.current != null && LocalDesktopGlass.current != null // LIQUID L3 hook
+    val engine = desktopLiquidEngineActive(pill.pillMaterial, DesktopLiquidShader.available, reduceBlur, liquidHostReady) // LIQUID L3 hook
+    var seekDragging by remember { mutableStateOf(false) } // LIQUID L3 hook: a seek drag counts as a press
 
     // Entry: slide up and fade in, again for every new track (same as the classic pill).
     val entrance = remember { Animatable(0f) }
@@ -290,7 +328,7 @@ internal fun DesktopLiquidPill(
     // Press squish and hover feel: transforms only, read inside graphicsLayer.
     val pressScale = animateFloatAsState(
         targetValue = when {
-            pressed -> pill.pressSquish
+            pressed && !engine -> pill.pressSquish // LIQUID L3 hook: the liquid swell replaces the squish
             hovered && pill.expandOnHover -> 1.015f
             else -> 1f
         },
@@ -375,7 +413,6 @@ internal fun DesktopLiquidPill(
         pill.glass.copy(tintAlpha = liquidTintAlpha(pill.glass.tintAlpha, contrastNow))
     }
     val outlineHolder = remember { LiquidOutlineHolder() }
-    val edgeOn = desktopLiquidEdgeActive(pill.pillMaterial, DesktopGlassShader.available)
     val rimColor = liquidMix(Color.White, accent, 0.45f * glassParams.albumInfluence)
     val fillColor = liquidMix(accent, Color.White, 0.35f)
     val fraction = liquidProgressFraction(progress)
@@ -395,9 +432,31 @@ internal fun DesktopLiquidPill(
                 alpha = entrance.value
                 translationY = (1f - entrance.value) * 14.dp.toPx()
             }
-            .clip(shape)
-            .glassPane(shape, glassParams, LiquidTint, accent)
-            .then(if (edgeOn) Modifier.glassSurface(shape, glassParams, LiquidTint, accent, rimNow) else Modifier)
+            // LIQUID L3 hook: the liquid engine replaces glassPane + glassSurface. The smoked fill under it only
+            // shows until the first picture is recorded; the glass is opaque inside. The clip comes after the
+            // glass, so only the content is clipped and the shadow and the swell can reach outside.
+            .then(
+                if (engine) {
+                    Modifier
+                        .background(LiquidTint.copy(alpha = 0.55f), shape)
+                        .liquidSurface(
+                            id = if (preview) "pill-preview" else "pill",
+                            radius = desktopLiquidPillRadiusDp(
+                                pill.shape,
+                                (configOverride?.cornerRadius ?: cornerRadius),
+                                pill.cornerRadius,
+                                dockHeight.value,
+                            ).dp,
+                            merge = 40.dp,
+                            pressed = pressed || seekDragging,
+                        )
+                        .clip(shape)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .glassPane(shape, glassParams, LiquidTint, accent)
+                },
+            )
             .hoverable(interaction)
             .artNoFire() // UI U6 hook: transport presses never start the art transition
             .clickable(interactionSource = interaction, indication = null) {
@@ -455,7 +514,7 @@ internal fun DesktopLiquidPill(
                     transitionTarget = !preview,
                 )
                 "metadata" -> if (showMetadata || custom.miniPlayerProgress != DesktopMiniProgress.HIDDEN) Column(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().then(if (engine) Modifier.liquidTextScrim() else Modifier), // LIQUID L3 hook
                     verticalArrangement = Arrangement.Center,
                 ) {
                     if (showMetadata) {
@@ -493,13 +552,20 @@ internal fun DesktopLiquidPill(
                                     }
                                     .pointerInput(durationMs) {
                                         detectHorizontalDragGestures(
-                                            onDragStart = { offset -> if (size.width > 0) scrub = (offset.x / size.width).coerceIn(0f, 1f) },
+                                            onDragStart = { offset ->
+                                                seekDragging = true // LIQUID L3 hook
+                                                if (size.width > 0) scrub = (offset.x / size.width).coerceIn(0f, 1f)
+                                            },
                                             onDragEnd = {
                                                 val target = scrub
                                                 if (target != null && durationMs > 0L) onSeek((target * durationMs).toLong())
                                                 scrub = null
+                                                seekDragging = false // LIQUID L3 hook
                                             },
-                                            onDragCancel = { scrub = null },
+                                            onDragCancel = {
+                                                scrub = null
+                                                seekDragging = false // LIQUID L3 hook
+                                            },
                                             onHorizontalDrag = { change, _ ->
                                                 if (size.width > 0) scrub = (change.position.x / size.width).coerceIn(0f, 1f)
                                             },
