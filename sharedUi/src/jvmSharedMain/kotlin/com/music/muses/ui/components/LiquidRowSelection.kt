@@ -18,7 +18,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawOutline
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawStyle
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -44,6 +49,26 @@ object LiquidRowSelection {
     }
 }
 
+/** Paints [outline] with [brush] using only DrawScope's own shape calls (no extension import needed). */
+private fun DrawScope.paintOutline(outline: Outline, brush: Brush, style: DrawStyle = Fill) {
+    when (outline) {
+        is Outline.Rectangle -> drawRect(
+            brush = brush,
+            topLeft = Offset(outline.rect.left, outline.rect.top),
+            size = outline.rect.size,
+            style = style,
+        )
+        is Outline.Rounded -> drawRoundRect(
+            brush = brush,
+            topLeft = Offset(outline.roundRect.left, outline.roundRect.top),
+            size = outline.roundRect.size,
+            cornerRadius = CornerRadius(outline.roundRect.topLeftCornerRadius.x, outline.roundRect.topLeftCornerRadius.y),
+            style = style,
+        )
+        is Outline.Generic -> drawPath(path = outline.path, brush = brush, style = style)
+    }
+}
+
 /**
  * A soft liquid-glass pane behind a row: a light body that is brighter at the top, plus a thin rim that
  * fades from bright at the top to faint at the bottom. [strength] is read in draw only (0 draws nothing).
@@ -52,11 +77,11 @@ fun Modifier.liquidHighlight(shape: Shape, strength: () -> Float): Modifier = dr
     val a = strength().coerceIn(0f, 1f)
     if (a <= 0.01f) return@drawBehind
     val outline = shape.createOutline(size, layoutDirection, this)
-    drawOutline(
+    paintOutline(
         outline,
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f * a), Color.White.copy(alpha = 0.06f * a))),
     )
-    drawOutline(
+    paintOutline(
         outline,
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f * a), Color.White.copy(alpha = 0.10f * a))),
         style = Stroke(width = 1.dp.toPx()),
