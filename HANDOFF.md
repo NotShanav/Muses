@@ -11,12 +11,12 @@
 - **MusesMotion.kt**: shared presets (below).
 
 ### Files
-Added (desktopApp/src/main/kotlin/com/music/bitchord/desktop/): `DesktopPlayerBackground.kt`, `MusesMotion.kt`, `DesktopCountLru.kt`.
-Added tests (desktopApp/src/test/kotlin/com/music/bitchord/desktop/): `DesktopCountLruTest.kt`, `DesktopPlayerBackgroundModeTest.kt`.
+Added (desktopApp/src/main/kotlin/com/music/muses/desktop/): `DesktopPlayerBackground.kt`, `MusesMotion.kt`, `DesktopCountLru.kt`.
+Added tests (desktopApp/src/test/kotlin/com/music/muses/desktop/): `DesktopCountLruTest.kt`, `DesktopPlayerBackgroundModeTest.kt`.
 Changed: `DesktopFluidity.kt` (only `rememberFluidPalette` + the cache val), `DesktopApp.kt` (provider at ~2838, settings chips at ~5735).
 Strings added via `DesktopStrings[key, default]` (English defaults, no catalogue edit): `player_background`, `player_background_subtitle`, `player_background_album`, `player_background_acrylic`, `player_background_album_subtitle`, `player_background_acrylic_subtitle`.
 
-### MusesMotion (internal object, package com.music.bitchord.desktop)
+### MusesMotion (internal object, package com.music.muses.desktop)
 Every preset is generic and takes `reduceMotion: Boolean = reduceNow()`; it returns `reduced()` when true.
 - `MusesMotion.expand<T>()`: spring, damping 0.82, stiffness 300 (`EXPAND_DAMPING`, `EXPAND_STIFFNESS`)
 - `MusesMotion.collapse<T>()`: spring, damping 0.9, stiffness 380 (`COLLAPSE_DAMPING`, `COLLAPSE_STIFFNESS`)
@@ -172,7 +172,7 @@ The latest Windows Actions log identified `HomeScreen.kt` importing `composed` f
 - Updated README and the technical guide to distinguish the desktop customisation options and remaining limits.
 
 ### Desktop-only boundary
-- Changed files in this pass are `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopAdvancedAppearance.kt`, `DesktopApp.kt`, `DesktopFluidity.kt`, `DesktopReplayUi.kt`, plus `README.md`, this handoff, and `docs/APP_OVERVIEW_AND_TECHNICAL_GUIDE.md`.
+- Changed files in this pass are `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopAdvancedAppearance.kt`, `DesktopApp.kt`, `DesktopFluidity.kt`, `DesktopReplayUi.kt`, plus `README.md`, this handoff, and `docs/APP_OVERVIEW_AND_TECHNICAL_GUIDE.md`.
 - No Android source, Android Gradle configuration, shared UI source, playback/source/account code, or workflows were edited.
 - Not implemented from the larger concept spec: automatic two-crash safe-mode recovery/launch gesture, custom fonts or images, arbitrary navigation reorder/alignment, full-player layout controls, lyrics presentation controls, advanced colour-role editor, and arbitrary mini-player button ordering. These would require more surface-specific work; no unsupported controls are shown as if they were active.
 
@@ -191,11 +191,11 @@ The latest Windows Actions log identified `HomeScreen.kt` importing `composed` f
 ## Addendum Phase 10 — Desktop Home Section Manager
 
 ### Implemented
-- Added a desktop-only Home section registry and post-fetch filter/order pipeline in `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopHomeSections.kt`. Discovery runs only when the Home feed reaches its renderer; toggling visibility does not refetch or mutate provider data.
+- Added a desktop-only Home section registry and post-fetch filter/order pipeline in `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopHomeSections.kt`. Discovery runs only when the Home feed reaches its renderer; toggling visibility does not refetch or mutate provider data.
 - Added normalized title + item-kind IDs, exact aliases for known Home shelves, and pattern IDs for “Because you listened to…”, “More from…”, “For fans of…”, and Daily Mix titles. The current `HomeShelf` model carries title/items/subtitle/more-link fields only; the parser does not preserve renderer type or a stable shelf identifier. Thus provider IDs cannot be made fully language-independent without changing shared parsing (intentionally left untouched for the desktop-only boundary).
 - Added persistent built-in and Seen shelves (200-entry LRU cap), new-shelf auto-visibility preference, show/hide, pin, ordering, bulk hide/show-only-library, clear-seen, unhide-all, and reset actions. Preferences are stored in the existing `DesktopAppearanceConfig`; schema was advanced from 1 to 2 and the old `desktop_appearance_config_v1` value is read and copied forward to `desktop_appearance_config_v2` without deleting the legacy key.
 - Added the Home section manager page at Settings → Appearance → Advanced customisation and a Home top-bar shortcut. Hiding the final visible shelf routes to a friendly Customize Home empty state. Hiding a row offers an Undo snackbar.
-- Added focused desktop unit coverage in `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopHomeSectionsTest.kt` for ID normalization/patterns, type differentiation, filtering/order, new shelf policy, the seen cap, bulk actions, and reset.
+- Added focused desktop unit coverage in `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopHomeSectionsTest.kt` for ID normalization/patterns, type differentiation, filtering/order, new shelf policy, the seen cap, bulk actions, and reset.
 
 ### Deliberate Phase 10 scope limits
 - `sharedUi` and shared parser/model files remain unchanged per the desktop-only requirement. As a result, per-header inline hide/move context menus, Explore/Library managers, layout overrides, renaming, and item limits are not part of this phase. Home customization is reachable from Settings and the Home top bar. Unknown provider titles retain normalized per-title IDs; provider changes can therefore create a new Seen entry.
@@ -230,7 +230,7 @@ The latest Windows Actions log identified `HomeScreen.kt` importing `composed` f
 
 ## Upgrade cycle 3 setup (album colours + memory report)
 - Added `MUSES_UPGRADE_PLAN.md` (the plan and the three parts M1, M2, M3) at the repo root.
-- Added `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopProcessMemory.kt`: a small psapi probe (working set and commit charge), adapted from a reader that already compiled and ran in an earlier build. Used only by part M3. NOT compiled in this setup step.
+- Added `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopProcessMemory.kt`: a small psapi probe (working set and commit charge), adapted from a reader that already compiled and ran in an earlier build. Used only by part M3. NOT compiled in this setup step.
 - Next: run M1, then M2, then M3 as described in the plan.
 
 ## Upgrade cycle 3, part M1: album palette engine
@@ -243,8 +243,8 @@ The latest Windows Actions log identified `HomeScreen.kt` importing `composed` f
 - Unchanged: 24 hue bins, saturation weighting, near-black/white/grey skip, smoothing, glow lightness clamp 0.46..0.60, `base` formula, `intensity` formula (chromatic case).
 
 ### Files
-- NEW `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopAlbumPalette.kt`
-- NEW `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopAlbumPaletteTest.kt` (10 tests: solid red, red+blue 70/30, three colours, 3 percent accent, one colour, lightness clamp, grey, black-and-white, tiny image, determinism)
+- NEW `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopAlbumPalette.kt`
+- NEW `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopAlbumPaletteTest.kt` (10 tests: solid red, red+blue 70/30, three colours, 3 percent accent, one colour, lightness clamp, grey, black-and-white, tiny image, determinism)
 - EDIT `DesktopFluidity.kt` (`// UPGRADE M1`): `FluidPalette` now `internal` + `shares`; `hueGap`, `Hsl`, `toHsl`, `hslColor`, `hueShifted` now `internal` (visibility only); `extractFluidPalette` reduced to a wrapper; `HUE_BINS` moved to the new file (it was only used by the extraction). `rememberFluidPalette`, the renderer and `DesktopPlayerBackground.kt` are untouched (that is M2).
 
 ### Decisions (owner could not be asked)
@@ -293,13 +293,13 @@ The latest Windows Actions log identified `HomeScreen.kt` importing `composed` f
 ## Upgrade cycle 3, part M3: memory report (diagnostic)
 ### Did
 - New `DesktopMemoryReport.snapshot(label): String` and `write(label): String?` (writes on `Dispatchers.IO`, returns the path). The report holds: label, time, uptime, window-visible flag, JVM args, process working set and commit charge via `ProcessMemoryProbes.forSystem()` (non-Windows: says "not supported, reported as 0"), heap and non-heap used/committed/max, every memory pool, buffer pools (direct, mapped), thread count and thread-name groups (digits folded to `#`; does NOT touch `DesktopPoTokenWebView`), loaded classes, GC counts/time, the artwork cache budget, and the `vmNativeMemory summary` output (or the reason it failed). Every section is wrapped, so nothing can throw to the UI.
-- Reports go to `$XDG_DATA_HOME` (default `~/.local/share`) + `bitchord/memory-reports/memory-<yyyyMMdd-HHmmss>-<label>.txt`, the same data-dir rule `DesktopAnalysisRuntime` uses.
+- Reports go to `$XDG_DATA_HOME` (default `~/.local/share`) + `muses/memory-reports/memory-<yyyyMMdd-HHmmss>-<label>.txt`, the same data-dir rule `DesktopAnalysisRuntime` uses.
 - Settings: switch "Collect memory reports (diagnostic)" (persisted, default off, key `memory_report_collect`) and button "Write memory report now" (label `manual`) with the saved path shown under it. With the switch on: `startup-90s` once 90 s after start, and `tray-60s` once per hide, 60 s after the window is hidden (showing the window again cancels it).
 - `build.gradle.kts`: `-XX:NativeMemoryTracking=summary` in `jvmArgs` and `"jdk.management"` in `modules(...)`, both marked diagnostic.
 
 ### Files
 - NEW `DesktopMemoryReport.kt` (report, `MemoryReportFormat` helpers, `DesktopMemoryReportSettings`, `DesktopMemoryReportSettingsRows` composable)
-- NEW `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopMemoryReportTest.kt` (`ProbeMemoryMath.bytesToMb`, MB formatting, thread grouping, label/file name, snapshot never throws)
+- NEW `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopMemoryReportTest.kt` (`ProbeMemoryMath.bytesToMb`, MB formatting, thread grouping, label/file name, snapshot never throws)
 - EDIT `DesktopApp.kt` (`// UPGRADE M3`, 3 lines before the Player background row in Settings; the rest of the file was not opened); `Main.kt` (one `LaunchedEffect` starting the schedule); `desktopApp/build.gradle.kts`.
 - `DesktopProcessMemory.kt` NOT rewritten.
 
@@ -446,7 +446,7 @@ The latest Windows Actions log identified `HomeScreen.kt` importing `composed` f
 - No CI log was provided, so there was nothing to fix from a build; the review was by reading only.
 - Correction to the G3+G4 Deferred list: "Reset all customisation does not reset the new pill fields" was wrong. `resetAllNewValues()` is `update { DesktopAppearanceConfig() }`, which replaces the whole config including `pillConfig` (material, glass, motion flags go back to their defaults). Only the pill's saved presets were lost; that is what G5 fixed.
 - Classic and Liquid with Pill Studio, as read in the code: `DesktopPillHost` picks Liquid only for `LIQUID_GLASS` + Glass background + `DesktopGlassShader.available`; the Studio preview uses the same `desktopLiquidPillActive` test and shows the old preview otherwise, so the preview matches what the dock will draw. Solid and Accent backgrounds stay on Classic by design.
-- Identifiers the liquid pill and Studio depend on were grepped and exist with matching signatures: `MusesMotion.press/settle/crossfade`, `rememberFluidPalette`, `DesktopAccent`, `DesktopArtwork(px=)`, `DesktopSpringButton`, `DesktopRepeatMode.next()/label()`, `BitChordIcons.Shuffle/Repeat`, `Song(videoId, title, artist, thumbnailUrl)`, `desktopBarGlass`. No duplicate top-level names across the desktop package and balanced brackets in every Studio file (script check).
+- Identifiers the liquid pill and Studio depend on were grepped and exist with matching signatures: `MusesMotion.press/settle/crossfade`, `rememberFluidPalette`, `DesktopAccent`, `DesktopArtwork(px=)`, `DesktopSpringButton`, `DesktopRepeatMode.next()/label()`, `MusesIcons.Shuffle/Repeat`, `Song(videoId, title, artist, thumbnailUrl)`, `desktopBarGlass`. No duplicate top-level names across the desktop package and balanced brackets in every Studio file (script check).
 - Left alone on purpose: the pre-existing `DesktopTempoBufferTest.kt` is not valid UTF-8 (a cp1252 dash in a comment, byte 0x97). It is outside Studio; if CI complains about encoding, re-save it as UTF-8.
 - `design/pill-reference.png` still does not exist; the pill layout is the classic pill's.
 ### Verified
@@ -494,7 +494,7 @@ NOT compiled and tests NOT run here. Brackets balanced by script; tests hand-tra
 - **Crash guard:** new `DesktopWindowGuard.kt` (`install()` logs every uncaught exception, never exits; `RestartLimiter`). `Main.kt`: `desktopMain()` now loops around `application{}` (`desktopApplication()`): if the window's event loop dies by exception, it is logged and the window is rebuilt (max 5 per minute), playback/tray untouched. A normal exit still goes through `application{}`'s own process exit.
 - **Logging:** `display[start|adapt]` lines (window bounds, placement, screen, work area, scale, native work area, dp, portrait, touch, minimum), `native WM_SIZE type=... rect=[...]` (new native `nativeLastSize`), placement transitions in `Main.kt`, posture flags.
 - **Minimum size:** narrow height floor 560 -> 480 dp (plan). Rule unchanged: never larger than the work area.
-- **Snap to top:** `WM_SIZE` with `SIZE_MAXIMIZED` posts `WM_BITCHORD_FIXMAX`; if the window rect is not within 2 px of the monitor work area it is set to it (max 2 tries per maximize, so it cannot loop). `Main.kt`'s `LaunchedEffect(placement)` now only assigns a placement Compose does not already have and never touches size.
+- **Snap to top:** `WM_SIZE` with `SIZE_MAXIMIZED` posts `WM_MUSES_FIXMAX`; if the window rect is not within 2 px of the monitor work area it is set to it (max 2 tries per maximize, so it cannot loop). `Main.kt`'s `LaunchedEffect(placement)` now only assigns a placement Compose does not already have and never touches size.
 ### Files
 New: `DesktopDisplayWatch.kt`, `DesktopWindowGuard.kt`, `DesktopDisplayWatchTest.kt`. Edited: `Main.kt`, `DesktopDisplayWatcher.kt`, `DesktopDisplayGeometry.kt` (480), `DesktopDisplayGeometryTest.kt`, `DesktopWindowsFrame.kt`, `desktopApp/native/window/window_jni.cpp`.
 ### Decisions
@@ -602,7 +602,7 @@ NOT compiled, tests NOT run. Bracket counts compared with the original by script
 - Grain is still available but off; `DesktopDither.kt` unchanged.
 
 ## ART-TRANSITION ENGINE (account A): artwork-disintegration transition, engine only, NOT wired in
-New files only, package `com.music.bitchord.desktop`, all `internal`: `DesktopArtTransition.kt` (controller, `ArtParticleSim`, `ArtGridSampler`), `DesktopArtTransitionPhysics.kt` (pure maths), `DesktopArtTransitionOverlay.kt` (composable), test `DesktopArtTransitionMathTest.kt`. No existing file touched. The CONTRACT is matched exactly; extras are listed below.
+New files only, package `com.music.muses.desktop`, all `internal`: `DesktopArtTransition.kt` (controller, `ArtParticleSim`, `ArtGridSampler`), `DesktopArtTransitionPhysics.kt` (pure maths), `DesktopArtTransitionOverlay.kt` (composable), test `DesktopArtTransitionMathTest.kt`. No existing file touched. The CONTRACT is matched exactly; extras are listed below.
 ### For account B (wiring)
 - Put `DesktopArtTransitionOverlay()` last in the root Box, no padding/offset: Canvas pixels must be the window pixels that `sourceBounds`, `pointer` and `targetBounds()` use. It has no pointer input and runs no frame loop while `active` is false.
 - Set `DesktopArtTransition.targetBounds` to the live pill thumbnail bounds (window px). A zero or tiny rect ends the run at once with reveal = 1. Optional: set `backdropSink` (called on the UI thread, at most 12 times per run, colour = average of one slice of background particles, position = their average source position, strength 0.15..1).
@@ -678,7 +678,7 @@ Risks: a grid sampled from a small thumbnail is cached under the 256 key, so tha
 - Tests: `DesktopVoiceModelTest`, `DesktopVoiceCommandsTest`. Only empty or tiny temp files (deleted in `finally`); no microphone, window, model, or network.
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceModel.kt`, `DesktopVoiceCommands.kt`; `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopVoiceModelTest.kt`, `DesktopVoiceCommandsTest.kt`. No existing file edited (so no `// VOICE V1 hook` markers). No Gradle change.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceModel.kt`, `DesktopVoiceCommands.kt`; `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopVoiceModelTest.kt`, `DesktopVoiceCommandsTest.kt`. No existing file edited (so no `// VOICE V1 hook` markers). No Gradle change.
 
 ### Decisions (no questions allowed)
 - Contract names kept. Small additive, defaulted parameters: `check(dir, spec, sizeTolerance)`, `findExisting(roots, maxDepth, spec, sizeTolerance)`, `defaultRoots(env, home, windows)`. Size tolerance is a fraction (default 0.01); tests pass `Double.POSITIVE_INFINITY` so empty files count.
@@ -712,7 +712,7 @@ V2: add `DesktopVoiceRecorder.kt`, `DesktopVoiceRecognizer.kt`, `DesktopVoiceDow
 - Tests: `DesktopVoiceRecorderTest`, `DesktopVoiceRecognizerTest`, `DesktopVoiceDownloadsTest` (fake microphone line, fake process runner, tiny temp files; no device, no model, no network).
 
 ### Files
-New only: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceRecorder.kt`, `DesktopVoiceRecognizer.kt`, `DesktopVoiceDownloads.kt`; `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopVoiceRecorderTest.kt`, `DesktopVoiceRecognizerTest.kt`, `DesktopVoiceDownloadsTest.kt`. No existing file edited (no `// VOICE V2 hook` markers). No Gradle change, no new dependency (`java.desktop`, `java.management`, `jdk.management`, `java.net.http` are already in the jlink module list; kotlinx-serialization-json is already used).
+New only: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceRecorder.kt`, `DesktopVoiceRecognizer.kt`, `DesktopVoiceDownloads.kt`; `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopVoiceRecorderTest.kt`, `DesktopVoiceRecognizerTest.kt`, `DesktopVoiceDownloadsTest.kt`. No existing file edited (no `// VOICE V2 hook` markers). No Gradle change, no new dependency (`java.desktop`, `java.management`, `jdk.management`, `java.net.http` are already in the jlink module list; kotlinx-serialization-json is already used).
 
 ### Decisions (no questions allowed)
 - Contract names kept. Additive, defaulted parameters only: `DesktopVoiceRecorder(openLine)`, `SherpaSidecarRecognizer(exe, model, memory, runner, tempRoot, timeoutMillis, threads)`, `DesktopVoiceSidecar.findExisting(chosen, appDirs, dataDir, pathVariable, pathSeparator)` (V4 passes the owner-chosen path as `chosen`), `download(...)` as in the plan.
@@ -750,12 +750,12 @@ V3: `DesktopVoiceHotkey.kt`, `DesktopVoiceController.kt`, `DesktopVoiceOverlay.k
 - Tests: `DesktopVoiceHotkeyTest`, `DesktopVoiceControllerTest` (scoring, tone, warm-up, messages, state machine with fake recorder, recognizer, program, model and actions; real coroutines with tiny delays, no mic, window, model, network or hotkey).
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceHotkey.kt`, `DesktopVoiceController.kt`, `DesktopVoiceOverlay.kt`; `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopVoiceHotkeyTest.kt`, `DesktopVoiceControllerTest.kt`. Edited: `DesktopApp.kt` (one block, marked), `Main.kt` (two lines, marked). No Gradle change, no new dependency, `sharedUi`/`shared`/`app` untouched.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceHotkey.kt`, `DesktopVoiceController.kt`, `DesktopVoiceOverlay.kt`; `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopVoiceHotkeyTest.kt`, `DesktopVoiceControllerTest.kt`. Edited: `DesktopApp.kt` (one block, marked), `Main.kt` (two lines, marked). No Gradle change, no new dependency, `sharedUi`/`shared`/`app` untouched.
 
 ### Decisions (no questions allowed)
 - **Contract change (minimal):** the plan's `play(title, artist?)` lambda became `search(query): List<VoiceSong>` + `playSong(VoiceSong)`, because the controller must score the results and offer the top three. `VoiceSong.payload` carries the app's own `Song` back. `likeCurrent()` returns Boolean (false = nothing playing). All other lambda names as in the plan.
 - **Settings are temporary:** `DesktopVoiceRuntime` holds `enabled` (false), `confirmBeforePlay` (true), `modelDir`, `sidecarExe`, `hotkey` (Ctrl+Alt+Space) as plain `@Volatile` fields, not persisted. V4 either drives these from `DesktopVoiceSettings` or builds the controller config from it (the hook calls the default `DesktopVoiceRuntime.config()`); after changing `enabled` or `hotkey` V4 calls `DesktopVoiceRuntime.controller.value?.refresh()`. With `enabled == false`, `start()` registers nothing and `onPressed()` returns at once.
-- **Controller lifetime:** built in `BitChordDesktopApp` with `rememberCoroutineScope()`, so it lives as long as that composition (the window may be hidden in the tray, the composition stays). A display-change window rebuild (`windowEpoch`) re-creates it and re-registers the hotkey. V4 may move ownership to an app-level scope if wanted.
+- **Controller lifetime:** built in `MusesDesktopApp` with `rememberCoroutineScope()`, so it lives as long as that composition (the window may be hidden in the tray, the composition stays). A display-change window rebuild (`windowEpoch`) re-creates it and re-registers the hotkey. V4 may move ownership to an app-level scope if wanted.
 - Actions run on the UI thread (the controller's scope), exactly where a click would run them. Recording, recognising, warm-up and the tick run in `Dispatchers.IO` inside.
 - **Hold-to-talk without a hook:** hotkey thread = message loop; the release poll runs on that same thread (a second press cannot arrive meanwhile because of `MOD_NOREPEAT`). `Translate/DispatchMessage` are not bound (not needed for hotkeys).
 - **Esc:** polled with `GetAsyncKeyState(VK_ESCAPE)` every 50 ms only while a session is active (Listening, Thinking, showing a result); no global Esc registration. **Second hotkey press** while choices are shown picks the first one; during Listening/Thinking it is ignored (single-flight). **Watchdog:** 30 s per session, bound to the session id so a late watchdog cannot cut off a newer session.
@@ -791,7 +791,7 @@ V4: `DesktopVoiceSettings.kt` (persisted, same names as `DesktopVoiceRuntime` fi
 - Tests: `DesktopVoiceSettingsTest` (model status with a fake `check`, folder identity, `removeModelFiles` on empty temp files, program name check, hotkey building and round trip, Compose key to Windows key code, error texts and the mic privacy hint, percent, install starts idle). No microphone, window, model, network or saved settings.
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceSettings.kt`, `DesktopVoiceSettingsUi.kt`; `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopVoiceSettingsTest.kt`.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceSettings.kt`, `DesktopVoiceSettingsUi.kt`; `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopVoiceSettingsTest.kt`.
 Edited: `DesktopApp.kt` (one marked block, found with grep, never opened whole), `DesktopVoiceController.kt` (the `DesktopVoiceRuntime` object and its comment), `README.md`, `HANDOFF.md`. No Gradle change, no new dependency, `sharedUi`/`shared`/`app` untouched.
 
 ### Decisions (no questions allowed)
@@ -814,7 +814,7 @@ Compile watch-list if the build complains: `produceState<VoiceModelStatus?>(null
 - No online (account) playlists, no undo for add/like (V3 deferrals unchanged).
 - No resume for downloads; no hash for the program archive.
 - A hidden taskbar flash of the overlay window and a possible black console flash of the recognizer program (V2/V3 notes) are still untested.
-- The controller is still built in `BitChordDesktopApp` (a window rebuild re-creates it); the page reaches it through `DesktopVoiceRuntime.controller`.
+- The controller is still built in `MusesDesktopApp` (a window rebuild re-creates it); the page reaches it through `DesktopVoiceRuntime.controller`.
 
 ### Exact next step
 Run the owner's GitHub Actions build (V2, V3 and V4 have never been compiled) and fix compile errors from the watch-lists in the V2, V3 and V4 sections. Then run the checklist below.
@@ -850,13 +850,13 @@ Run the owner's GitHub Actions build (V2, V3 and V4 have never been compiled) an
 - Updated README limits and voice description; kept the feature marked experimental until Windows laptop testing is complete.
 
 ### Files
-- Edited `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceCommands.kt`.
-- Edited `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceController.kt`.
-- Edited `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceRecorder.kt`.
-- Edited `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceModel.kt` (GGUF detection and Handy path priority).
-- Edited `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceDownloads.kt` (Sherpa v2.0.1 release metadata).
-- Edited `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceSettingsUi.kt` (always-visible upstream release link).
-- Edited `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopApp.kt` (live playlist adapter, account-playlist action adapters, playback ducking hook; every added section marked `// VOICE V5 hook`).
+- Edited `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceCommands.kt`.
+- Edited `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceController.kt`.
+- Edited `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceRecorder.kt`.
+- Edited `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceModel.kt` (GGUF detection and Handy path priority).
+- Edited `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceDownloads.kt` (Sherpa v2.0.1 release metadata).
+- Edited `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceSettingsUi.kt` (always-visible upstream release link).
+- Edited `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopApp.kt` (live playlist adapter, account-playlist action adapters, playback ducking hook; every added section marked `// VOICE V5 hook`).
 - Edited tests: `DesktopVoiceCommandsTest.kt`, `DesktopVoiceRecorderTest.kt`, `DesktopVoiceModelTest.kt`, and `DesktopVoiceDownloadsTest.kt`.
 - Edited `README.md`; appended this section to `HANDOFF.md`.
 - No Gradle dependencies or version changes. No edits to `sharedUi`, `shared`, or `app`.
@@ -902,7 +902,7 @@ Run the GitHub Actions Windows desktop build on this zip and fix any compile fai
 - **Privacy unchanged:** logs only `voice: playlist action=add|play result=<kind> source=local|user|shelf|none` (`VoiceListLog`, tested to contain no names). The names exist only in the result shown by the overlay. Nothing is stored.
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopVoiceLibraryOps.kt`; `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopVoiceLibraryOpsTest.kt`.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopVoiceLibraryOps.kt`; `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopVoiceLibraryOpsTest.kt`.
 Edited: `DesktopVoiceController.kt` (VoiceActions two signatures, `execute`, new `playlistOutcome`, removed `playlistMiss`), `DesktopApp.kt` (one helper block, the two adapter lambdas replaced; found with grep, never opened whole), `DesktopVoiceControllerTest.kt` (fake returns results; 5 new tests), `HANDOFF.md`, `MUSES_VOICE_FIX_PLAN.md` copied into the repo root. No Gradle change, no dependency, `sharedUi` / `shared` / `app` untouched.
 
 ### Decisions (no questions allowed)
@@ -1008,8 +1008,8 @@ Run `./gradlew :desktopApp:test --tests '*Voice*'` with a working JDK, then insp
 - `docs/third_party/BUDS_CREDITS.md` and one README line (see Decisions).
 
 ### Files
-New (all under `desktopApp/src/main/kotlin/com/music/bitchord/desktop/`): `DesktopBudsProtocol.kt`, `DesktopBudsSession.kt`, `DesktopBudsNames.kt`.
-New tests (`desktopApp/src/test/kotlin/com/music/bitchord/desktop/`): `DesktopBudsProtocolTest.kt`, `DesktopBudsSessionTest.kt`, `DesktopBudsNamesTest.kt`.
+New (all under `desktopApp/src/main/kotlin/com/music/muses/desktop/`): `DesktopBudsProtocol.kt`, `DesktopBudsSession.kt`, `DesktopBudsNames.kt`.
+New tests (`desktopApp/src/test/kotlin/com/music/muses/desktop/`): `DesktopBudsProtocolTest.kt`, `DesktopBudsSessionTest.kt`, `DesktopBudsNamesTest.kt`.
 New docs: `docs/third_party/BUDS_CREDITS.md`; `MUSES_BUDS_PLAN.md` copied into the repo root (it was attached, not in the zip). Edited: `README.md` (one line), `HANDOFF.md`.
 No existing Kotlin file was touched, so there are no `// BUDS B1 hook` marks. `DesktopApp.kt` was never opened. No Gradle file, dependency or version changed; `sharedUi`, `shared`, `app` untouched. No Windows, Compose, JNA or file import in the B1 files (only `kotlinx.coroutines`, `java.util.concurrent`, `java.util.Locale`).
 
@@ -1056,7 +1056,7 @@ Run **B2** on this zip (`DesktopBudsWindows.kt`: JNA ws2_32 / bthprops, `Windows
 - Every native call is wrapped; nothing throws to the caller. JNA is loaded lazily (`BudsNative.ws2` / `.bth` are `by lazy` and null off Windows). Off Windows: discovery is empty and `open` returns failure code `UNKNOWN` ("works on Windows only").
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopBudsWindows.kt`; `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopBudsWindowsTest.kt`. Edited: `HANDOFF.md`. No existing Kotlin file touched (no `// BUDS B2 hook` marks), no Gradle change, no dependency (JNA and jna-platform were already there), `sharedUi` / `shared` / `app` untouched, `DesktopApp.kt` never opened.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopBudsWindows.kt`; `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopBudsWindowsTest.kt`. Edited: `HANDOFF.md`. No existing Kotlin file touched (no `// BUDS B2 hook` marks), no Gradle change, no dependency (JNA and jna-platform were already there), `sharedUi` / `shared` / `app` untouched, `DesktopApp.kt` never opened.
 Contract note for B3: `BudsDevice(name, address)` has a redacted `toString` (short hash only); `BudsConnectException.code` is what B3 maps to messages; `BudsDevice`, `BudsConnectException`, `BudsErrorCodes` live in `DesktopBudsWindows.kt`.
 
 ### Decisions (no questions allowed)
@@ -1099,7 +1099,7 @@ Build in GitHub Actions now (owner's route: build after B2) and fix errors from 
 - `docs/BUDS_SYNC.md` written. `docs/third_party/BUDS_CREDITS.md` and the README line (both from B1) were checked and left as they are.
 
 ### Files
-New (main, `desktopApp/src/main/kotlin/com/music/bitchord/desktop/`): `DesktopBudsController.kt`, `DesktopBudsSettings.kt`, `DesktopBudsSettingsUi.kt`. New test: `DesktopBudsControllerTest.kt`. New doc: `docs/BUDS_SYNC.md`.
+New (main, `desktopApp/src/main/kotlin/com/music/muses/desktop/`): `DesktopBudsController.kt`, `DesktopBudsSettings.kt`, `DesktopBudsSettingsUi.kt`. New test: `DesktopBudsControllerTest.kt`. New doc: `docs/BUDS_SYNC.md`.
 Edited: `DesktopApp.kt`, two small blocks, both marked `// BUDS B3 hook` (found only by `grep -n` and `sed -n`, the file was never opened whole): the earbuds rows right after the voice rows in the "Experimental" `SettingsGroup`, and a `DisposableEffect(Unit)` right after the voice controller's one (calls `DesktopBudsRuntime.refresh()`, `shutdown()` on dispose). `HANDOFF.md`.
 No Gradle file, dependency or version changed. `sharedUi`, `shared`, `app` untouched. No B1 or B2 file touched.
 
@@ -1142,7 +1142,7 @@ Build in GitHub Actions and fix compile errors from the B1, B2 and B3 watch-list
 - Controller wiring: nothing new. The B3 `DisposableEffect` in `DesktopApp.kt` already calls `DesktopBudsRuntime.refresh()` / `shutdown()`.
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopBudsChip.kt`; test `DesktopBudsChipTest.kt`.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopBudsChip.kt`; test `DesktopBudsChipTest.kt`.
 Edited, each marked `// BUDS B4 hook`: `DesktopPillStudio.kt` (element list, default zones, `validated()`, preview text, label), `DesktopLiquidPill.kt` (one `"buds"` branch), `DesktopApp.kt` (one `"buds"` branch in the Classic pill, found by `grep -n`, `sed -n`; never opened whole). `DesktopPillPresets.kt` needed no change. No Gradle change, no new dependency; `sharedUi`, `shared`, `app` untouched.
 
 ### Decisions (no questions allowed)
@@ -1209,7 +1209,7 @@ Edited: `desktopApp/native/window/window_jni.cpp` (audio section rewritten, `JNI
 - Reading `hs_err` / `audio-trace.log` back into Settings diagnostics.
 
 ### Exact next step
-Build in GitHub Actions (the DLL with the new native code, then Kotlin). On the HP ENVY: play, then switch Windows Sonic / DTS / output while playing, paused and idle; expect a short silence then recovery, never a frozen window. If anything still freezes, send `audio-trace.log` (in `%USERPROFILE%\.local\state\bitchord`, next to `desktop.log`) and the "UI FREEZE" block from `desktop.log`: the trace's `holder=` line and the thread dump say who held what.
+Build in GitHub Actions (the DLL with the new native code, then Kotlin). On the HP ENVY: play, then switch Windows Sonic / DTS / output while playing, paused and idle; expect a short silence then recovery, never a frozen window. If anything still freezes, send `audio-trace.log` (in `%USERPROFILE%\.local\state\muses`, next to `desktop.log`) and the "UI FREEZE" block from `desktop.log`: the trace's `holder=` line and the thread dump say who held what.
 
 ## Muses fixes: art transition, voice sync, single-key trigger, pill, search (NOT compiled)
 
@@ -1261,7 +1261,7 @@ Edited, each marked `// WEB 1 hook`: `Main.kt` (`main(args)`, start + background
 
 ### Playback state that depends on a composed window (for WEB2 and the owner)
 Found by reading `Main.kt`, `DesktopTrayMenu.kt` and the tray wiring around `DesktopApp.kt` line 2350 to 2410:
-- `playbackEngine`, `selectedSong`, `playNext/playPrevious`, the home/search state (`homeState`, `loadMoreHome`) and the **composed tray controller** all live inside the `BitChordDesktopApp` composition. In background mode none of them exists: no desktop playback, no tray play/next/previous, no media keys or Windows media session (browser Media Session replaces them in WEB4).
+- `playbackEngine`, `selectedSong`, `playNext/playPrevious`, the home/search state (`homeState`, `loadMoreHome`) and the **composed tray controller** all live inside the `MusesDesktopApp` composition. In background mode none of them exists: no desktop playback, no tray play/next/previous, no media keys or Windows media session (browser Media Session replaces them in WEB4).
 - WEB2 must call the data layer directly (`DesktopSearchClient.browse/moreHome`, `StreamResolver`, lyrics, library persistence) and never read composable state. `main()` already installs `PlayerPlatform`, `InnerTubeXResolver`, `StreamResolver.maxKbps`, logging and the lyrics cache before the window, so those work without it.
 - `DesktopYouTubeAuth.isSignedIn` (used by `/api/ping`) reads a plain field and needs no window.
 - The `DesktopFreezeWatchdog` AWT probe runs in background mode with no window; it should just see an idle EDT, but watch for false "UI FREEZE" dumps.
@@ -1438,7 +1438,7 @@ Part 1 of `MUSES_EDGE_PANEL_PLAN.md`: the pure geometry and the edge watcher, as
 - The plan file was not in the repo root under the name the task gave; the attached `MUSES_EDGE_PANEL_PLAN_3_BALANCED_PARTS.md` was copied to the root as `MUSES_EDGE_PANEL_PLAN.md`.
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopEdgeGeometry.kt`, `DesktopEdgeWatcher.kt`, `DesktopEdgeWindows.kt`; tests `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopEdgeGeometryTest.kt` (29 tests), `DesktopEdgeWatcherTest.kt` (26 tests); root `MUSES_EDGE_PANEL_PLAN.md`. Changed: `HANDOFF.md`.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopEdgeGeometry.kt`, `DesktopEdgeWatcher.kt`, `DesktopEdgeWindows.kt`; tests `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopEdgeGeometryTest.kt` (29 tests), `DesktopEdgeWatcherTest.kt` (26 tests); root `MUSES_EDGE_PANEL_PLAN.md`. Changed: `HANDOFF.md`.
 
 ### API Part 2 builds on
 - `DesktopEdgeWatcher.forSystem(config, mode, onEvent)`; `start(scope)`, `stop()`, `isRunning`. `mode()` must return `EdgeWatchMode.HIDDEN` while the panel is hidden and `BUSY` for REVEALING/HIDING/PEEK/ACTIVE/PINNED.
@@ -1480,7 +1480,7 @@ Part 2 of `MUSES_EDGE_PANEL_PLAN.md` (the task called it E2). The panel is the e
 - **Tests**: `DesktopEdgePanelMachineTest` (40 tests: every transition, delays, held button, dialog/popup, typing, pin stickiness, hide-now, stale slide finish, unknown cursor, margin boundary 23/25 px, focus rules, flags, config clamping and mapping, frame interval, restore with negative x / unplugged monitor / maximized) and `DesktopEdgePanelPathTest` (10 tests: the REAL `DesktopEdgeWatcher` with fake pointer, monitor, fullscreen probe and clock feeding the machine: brush 100 ms = nothing, dwell 150 ms = reveal once, leave 400 ms and return = no hide, leave 700 ms = hide, held button, pinned, fullscreen foreground, no re-open loop after a hide, mode off). Geometry and interrupted-slide continuity are covered by the 29 tests of Part 1 (`DesktopEdgeGeometryTest`).
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopEdgePanelMachine.kt`, `DesktopEdgePanel.kt`, `DesktopEdgePanelHost.kt`; tests `DesktopEdgePanelMachineTest.kt`, `DesktopEdgePanelPathTest.kt`.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopEdgePanelMachine.kt`, `DesktopEdgePanel.kt`, `DesktopEdgePanelHost.kt`; tests `DesktopEdgePanelMachineTest.kt`, `DesktopEdgePanelPathTest.kt`.
 Changed (hooks only): `Main.kt`, `DesktopDisplayWatcher.kt`, `DesktopWindowVisibility.kt`, `DesktopOverlays.kt`, `DesktopApp.kt`, `HANDOFF.md`.
 No Gradle file, no `sharedUi`/`shared`/`app` file, no audio/lyrics/library/account file, nothing of the web work was touched.
 
@@ -1534,7 +1534,7 @@ Part 3 of `MUSES_EDGE_PANEL_PLAN.md` (the task called it E3). Built on the contr
 - **Tests**: `DesktopEdgeSettingsTest` (12 tests: defaults, start-in-panel needs the feature, every range clamp, kept values, invalid segment, segment slider minimum span, name round trips and fallbacks, slider snapping, config to watcher, config to docked rectangle for both sides and an over-wide value, reminder text, shortcut predicate). **Docs**: `docs/EDGE_PANEL_CHECKLIST.md` (two monitors, taskbar on each side, 100/125/150 %, fullscreen, drag across the edge, typing, tray, leaving, rotation, idle).
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopEdgePanelHeader.kt`, `DesktopEdgeSettings.kt`, `DesktopEdgeSettingsUi.kt`; test `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopEdgeSettingsTest.kt`; `docs/EDGE_PANEL_CHECKLIST.md`.
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopEdgePanelHeader.kt`, `DesktopEdgeSettings.kt`, `DesktopEdgeSettingsUi.kt`; test `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopEdgeSettingsTest.kt`; `docs/EDGE_PANEL_CHECKLIST.md`.
 Changed (hooks only): `DesktopApp.kt`, `DesktopWindowChrome.kt`, `DesktopTrayMenu.kt`, `HANDOFF.md`. No Gradle, `sharedUi`, `shared`, `app`, playback, lyrics, library, account or web file touched.
 
 ### Decisions (no questions allowed)
@@ -1549,7 +1549,7 @@ Changed (hooks only): `DesktopApp.kt`, `DesktopWindowChrome.kt`, `DesktopTrayMen
 - **Optional width grip on the inner edge: not done** (plan marked it optional); width is a Settings slider.
 
 ### Verified
-**NOT compiled and NOT run: no Kotlin compiler, Gradle or screen was available.** Done by hand: brace/paren balance of every touched file by script; duplicate-name grep for all new names (each exists once); imports, nullability, `@Composable` context, visibility (all `internal`, no private type in an internal signature) read through; the expected values of the 12 tests traced against the code (rounding of `roundToInt` at .5, segment clamps, dock coordinates for both sides). No Gradle dependency added; only APIs already used in the repo (`FilterChip`, `FlowRow`, `DesktopBareSlider`, `DesktopSpringButton`, `DesktopPersistence`, `Icons.Rounded.ChevronLeft/Fullscreen`, `BitChordIcons.Pin`).
+**NOT compiled and NOT run: no Kotlin compiler, Gradle or screen was available.** Done by hand: brace/paren balance of every touched file by script; duplicate-name grep for all new names (each exists once); imports, nullability, `@Composable` context, visibility (all `internal`, no private type in an internal signature) read through; the expected values of the 12 tests traced against the code (rounding of `roundToInt` at .5, segment clamps, dock coordinates for both sides). No Gradle dependency added; only APIs already used in the repo (`FilterChip`, `FlowRow`, `DesktopBareSlider`, `DesktopSpringButton`, `DesktopPersistence`, `Icons.Rounded.ChevronLeft/Fullscreen`, `MusesIcons.Pin`).
 Watch-list for the first build: `DesktopEdgePanel::togglePin` bound references as `() -> Unit`; `toggle(...) { on -> ... }` trailing-lambda calls on a `@Composable` function-typed parameter; `FlowRow` with `@OptIn(ExperimentalLayoutApi::class)`; `replaceFirstChar { c -> c.uppercase() }`; non-local `return` inside `synchronized` in `DesktopTrayMenu.setEdgePanel`; the `inlineCaption` lines now call `collectAsState()` (composable context in all three functions was assumed from the existing `titleBarEnabled` collect above each).
 
 ### Deferred
@@ -1570,7 +1570,7 @@ Build (compile check) the zip and fix errors in the three new files, `DesktopEdg
 - No new queue logic: both menu items use the existing `DesktopSongActions.onPlayNext/onAddToQueue`.
 
 ### Files
-New: `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopSongContextMenu.kt` (`Modifier.onSecondaryPress`).
+New: `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopSongContextMenu.kt` (`Modifier.onSecondaryPress`).
 Changed (hooks marked `// UI U1 hook`): `DesktopApp.kt` only (pill pencil removed; `songContextMenu` helper beside `songMenu`; `DesktopCollectionPage` and `DesktopCollectionSongRow` got `menu` and `contextMenu` parameters; `collectionActionsWidth` +34 dp).
 
 ### Decisions
@@ -1841,9 +1841,9 @@ Deferred: real source name ("Playing from <playlist>"), output device picker, ly
 ### Did
 New files only, nothing wired, nothing visible changes: the liquid SkSL and its guarded builder, the pure maths (clustering, SDF mirror, uniform packing) with the single constants object, and unit tests. Shader is a port of `design/liquid-reference/LiquidGlass.kt` (MIT, retro7/liquid-glass-windows), adapted as an overlay: shadow alpha outside, opaque glass inside (premultiplied).
 ### Files
-- `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopLiquidMath.kt` (`DesktopLiquidMaterial`, `LiquidShapeSpec`, `LiquidBounds`, `DesktopLiquidMath`)
-- `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopLiquidShader.kt` (`DesktopLiquidShader`)
-- `desktopApp/src/test/kotlin/com/music/bitchord/desktop/DesktopLiquidMathTest.kt`
+- `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopLiquidMath.kt` (`DesktopLiquidMaterial`, `LiquidShapeSpec`, `LiquidBounds`, `DesktopLiquidMath`)
+- `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopLiquidShader.kt` (`DesktopLiquidShader`)
+- `desktopApp/src/test/kotlin/com/music/muses/desktop/DesktopLiquidMathTest.kt`
 ### Real signatures (earlier parcel wins over the plan's contract; L2 to L4 use these)
 ```
 internal object DesktopLiquidMaterial { REFRACTION=2.0f FALLOFF=1.35f DISPERSION=0.03f BEZEL_DP=11f FROST=0.4f BLUR_SIGMA_PX=12f
@@ -1969,7 +1969,7 @@ Removed the Glass Lab everywhere and the Pill Studio glass sliders. The liquid m
 ### Files
 Edited: `DesktopApp.kt` (also carries all L4 edits; hooks marked `// LIQUID L5 hook` where lines were removed: page branch, `onOpenGlassLab` parameter and call, both settings rows incl. the whole "Glass" group), `DesktopOverlays.kt` (`GLASS_LAB` removed from `DesktopSettingsPage`), `DesktopPillStudio.kt` (sliders, "Reset glass", `PillGlassField(s)` removed; hint text rewritten).
 ### Deleted (a zip cannot delete: remove these from the repo)
-- `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopGlassLab.kt`
+- `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopGlassLab.kt`
 ### Decisions
 - `DesktopGlassParams` and `DesktopPillConfig.glass` stay in the serialisable config, so old saved JSON still loads; nothing reads them for the liquid material any more. `DesktopGlassParams.Default` is still used by `glassSurface` (frosted fallback).
 - `DesktopGlassShader.error` was read only by the Lab; it is left in place (harmless, `available` still used by Pill Studio, `glassSurface`, pill gating).
@@ -1993,3 +1993,13 @@ Owner: apply L1, L2, L3, L4, L5 parcels in order over the repo, delete `DesktopG
 
 ## LIQUID relay: full-repo merge (Muses-complete.zip)
 The repo with every part applied in order: owner's repo + L1 + L2 + L3 (Muses-L3_1) + L4 + L5. The `DesktopApp.kt` is the L4/L5 one with the two `// LIQUID L2 hook` lines (identical to L2's). `DesktopGlassLab.kt` is deleted. Cross-checked by eye, NOT compiled: SkSL uniforms (`uBox` ... `uRange`) match `DesktopLiquidMath.UNIFORM_NAMES` exactly and all are used; the only loop has a constant bound; `liquidSurface(id, radius, merge, pressed, follow)`, `LocalDesktopLiquid`, `rememberDesktopLiquidRegistry`, `DesktopLiquidShader.available` match how L3/L4 call them; `liquidSurface` removes its registry id and releases the glass state in `onDispose`; each liquid class name is declared once. CI is the compiler.
+
+## LIQUID FIXES + RENAME to Muses (NOT compiled, tests NOT run)
+### Did
+Nav group no longer clipped to a 1 px skin (nested pieces keep their full edge); text scrim behind the mini-player removed (soft text shadow instead); liquid-glass hover and right-click selection on song rows (scale spring while the menu is open) and a liquid-glass song menu; local-only "Change cover (this device only)" / "Reset cover" (`DesktopCoverOverrides.kt`, matched by artwork URL, never touches YouTube Music); Library Playlists as an inline grid (up to 20, pinned first, then most recently opened in Muses, "Show all" only beyond 20; Android unchanged); `com.music.bitchord` -> `com.music.muses` and all BitChord name variants renamed.
+### Migration (new)
+`DesktopLegacyMigration.kt` (the one file that spells the old name): on first launch copies the old preference nodes, the `state` and `data` folders and the keyring session cookie to the new names (never overwrites, old data left in place); the existing `Music/<old>` downloads folder is kept because the download index stores full paths. Hooks: `Main.kt` (first line of `main`), `DesktopAccounts.cookieOf`, `DesktopDownloadManager`. `Backup.kt` still imports backups written under the old tag.
+### Left on purpose
+`LICENSE`, `NOTICE.md` and the "(BitChord adaptation)" copyright headers (GPL-3.0 requires them); invite domain is `muses.invalid` (set `JamInvite.ORIGIN`, `JamInviteLink`, manifest to your own); backend Go module path still has the original owner's name; Android applicationId is now `com.music.muses`, so phones see a new app.
+### Next
+Push, run the Windows workflow and the Android check, send the raw compile log.

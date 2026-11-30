@@ -11,7 +11,7 @@ Muses is an open-source music discovery and playback application. It combines a 
 
 The Android and desktop applications share Kotlin data models, parts of the networking and source layer, and a substantial part of the Compose UI. They do **not** share one playback engine: Android uses AndroidX Media3 and Android platform services; desktop uses a JVM audio pipeline and desktop integrations.
 
-The repository's Gradle project is named **BitChord**, while the product name shown to users is **Muses**. The Android package is `com.music.bitchord`; the development flavor uses `com.dev.bitchord` so it can be installed beside the production app.
+The repository's Gradle project is named **Muses**, while the product name shown to users is **Muses**. The Android package is `com.music.muses`; the development flavor uses `com.dev.muses` so it can be installed beside the production app.
 
 Muses is an independent project. It is not affiliated with YouTube, Google, Spotify, Deezer, Telegram, or the other services it can connect to. It is distributed under GPL-3.0; see [`LICENSE`](../LICENSE) and [`NOTICE.md`](../NOTICE.md).
 
@@ -173,7 +173,7 @@ The Android and desktop engines have different capabilities and lifecycle constr
 
 The source layer describes catalog search and stream resolution behind provider interfaces. Source settings can enable, prioritize, test, or health-check configured providers. The module system uses JavaScript runtimes appropriate to the host (QuickJS on Android; GraalVM on desktop) to call user/configured modules. Stream matching associates a catalog song with a provider result; it can fail or select a fallback when metadata differs.
 
-Useful starting points include `shared/src/commonMain/kotlin/com/music/bitchord/data/model/Models.kt`, `shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/YtMusicRepository.kt`, `shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/sources/`, `app/src/main/java/com/music/bitchord/data/sources/`, and `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopModules.kt`.
+Useful starting points include `shared/src/commonMain/kotlin/com/music/muses/data/model/Models.kt`, `shared/src/jvmSharedMain/kotlin/com/music/muses/data/YtMusicRepository.kt`, `shared/src/jvmSharedMain/kotlin/com/music/muses/data/sources/`, `app/src/main/java/com/music/muses/data/sources/`, and `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopModules.kt`.
 
 ## 6. Technology stack
 
@@ -259,15 +259,15 @@ Build success is target-specific: a JVM compile does not prove Android packaging
 
 | If the change is about… | Start with… |
 |---|---|
-| Shared models, song/provider identity, shelves, account/page data | `shared/src/commonMain/kotlin/com/music/bitchord/data/model/Models.kt` |
-| YouTube Music catalog or stream resolution | `shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/YtMusicRepository.kt`, `shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/innertube/`, and `shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/sources/` |
-| Android playback/service/session | `app/src/main/java/com/music/bitchord/playback/PlaybackService.kt` and neighboring `playback/` classes |
-| Desktop audio engine and track transition | `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopAudioEngine.kt`, `DesktopPlayback.kt`, `DesktopAudioPipeline.kt`, and `DesktopPlayhead.kt` |
-| Shared Home/Explore/Library/Search or full-screen player | `sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/` |
-| Android-only screen, widget, Cast, Android Auto, or local media | `app/src/main/java/com/music/bitchord/ui/`, `app/src/main/java/com/music/bitchord/widget/`, or the matching `data/`/`playback/` package |
-| Desktop shell, Modern/Legacy, player dock, window, or desktop setting | `desktopApp/src/main/kotlin/com/music/bitchord/desktop/DesktopApp.kt`, `DesktopAdvancedAppearance.kt`, `DesktopInterfaceSettings.kt`, `DesktopMiniPlayerAppearance.kt`, and related `Desktop*` files |
+| Shared models, song/provider identity, shelves, account/page data | `shared/src/commonMain/kotlin/com/music/muses/data/model/Models.kt` |
+| YouTube Music catalog or stream resolution | `shared/src/jvmSharedMain/kotlin/com/music/muses/data/YtMusicRepository.kt`, `shared/src/jvmSharedMain/kotlin/com/music/muses/data/innertube/`, and `shared/src/jvmSharedMain/kotlin/com/music/muses/data/sources/` |
+| Android playback/service/session | `app/src/main/java/com/music/muses/playback/PlaybackService.kt` and neighboring `playback/` classes |
+| Desktop audio engine and track transition | `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopAudioEngine.kt`, `DesktopPlayback.kt`, `DesktopAudioPipeline.kt`, and `DesktopPlayhead.kt` |
+| Shared Home/Explore/Library/Search or full-screen player | `sharedUi/src/jvmSharedMain/kotlin/com/music/muses/ui/` |
+| Android-only screen, widget, Cast, Android Auto, or local media | `app/src/main/java/com/music/muses/ui/`, `app/src/main/java/com/music/muses/widget/`, or the matching `data/`/`playback/` package |
+| Desktop shell, Modern/Legacy, player dock, window, or desktop setting | `desktopApp/src/main/kotlin/com/music/muses/desktop/DesktopApp.kt`, `DesktopAdvancedAppearance.kt`, `DesktopInterfaceSettings.kt`, `DesktopMiniPlayerAppearance.kt`, and related `Desktop*` files |
 | Background/glass/palette | `desktopApp/.../DesktopFluidity.kt`, `DesktopPlayerBackground.kt`, `DesktopArtworkPalette.kt`; Android/shared UI palette/backdrop files under `app/` and `sharedUi/` |
-| Lyrics retrieval, alignment, or translation | `shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/lyrics/`, `sharedUi/.../player/PlayerLyrics.kt`, and platform lyrics clients; see [`LYRICS_TRANSLATION.md`](LYRICS_TRANSLATION.md) |
+| Lyrics retrieval, alignment, or translation | `shared/src/jvmSharedMain/kotlin/com/music/muses/data/lyrics/`, `sharedUi/.../player/PlayerLyrics.kt`, and platform lyrics clients; see [`LYRICS_TRANSLATION.md`](LYRICS_TRANSLATION.md) |
 | Audio provider/module/add-on | Android `app/.../data/sources/` and shared models; desktop `DesktopModules.kt`, `DesktopSourceConfig.kt`, `DesktopSourceRegistry.kt` |
 | Listen Together UI/protocol/server | shared `data/listentogether/`, Android/desktop party clients, and `backend/` |
 | Packaging or release | `desktopApp/build.gradle.kts`, `app/build.gradle.kts`, `DESKTOP.md`, `docs/DESKTOP_RELEASES.md`, and `.github/workflows/` |

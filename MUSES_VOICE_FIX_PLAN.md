@@ -2,7 +2,7 @@
 
 Scope is ONLY what is in `MUSES_VOICE_NOTES.md` (repo root). Everything else (audio capture, beep, first word, setup wizard, end-pointing, background playlist loading, fallback classifier) is LATER: do not start it.
 Read: this file, `MUSES_VOICE_NOTES.md`, the last 3 sections of `HANDOFF.md`. Use the zip the owner attached. First run
-`ls desktopApp/src/main/kotlin/com/music/bitchord/desktop | grep -i voice` (and the same for `src/test`): file names may differ slightly; use what is really there.
+`ls desktopApp/src/main/kotlin/com/music/muses/desktop | grep -i voice` (and the same for `src/test`): file names may differ slightly; use what is really there.
 Two accounts, one after the other: X1, X2. Each returns the full updated `Muses.zip`.
 
 ## Conditions and rules (short)

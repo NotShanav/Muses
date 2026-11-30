@@ -55,7 +55,7 @@ export function render({ main }) {
 
   const about = h('details', { class: 'about' },
     h('summary', { text: 'About and licences' }),
-    h('p', { text: 'Muses Web is the browser client of Muses, a modified version of BitChord. It is free software under the GNU General Public License v3 or later, and its source is available with the desktop app (see LICENSE and NOTICE.md).' }),
+    h('p', { text: 'Muses Web is the browser client of Muses, a modified version of Muses. It is free software under the GNU General Public License v3 or later, and its source is available with the desktop app (see LICENSE and NOTICE.md).' }),
     h('p', { text: 'This page uses no framework, no CDN and no web fonts. The icon shapes follow Google\u2019s Material Icons (Apache License 2.0). Licences of the desktop app\u2019s libraries are listed in the desktop app under Settings, Licenses.' }),
     h('p', { class: 'muted', text: 'Muses Web is a personal server on your own computer. It is not a public website.' }));
 

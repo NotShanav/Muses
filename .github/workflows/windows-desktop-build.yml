@@ -75,14 +75,14 @@ jobs:
         env:
           BUILD_VERSION: ${{ inputs.version || '1.8-dev' }}
         run: |
-          .\gradlew.bat :shared:jvmTest :desktopApp:test "-Pbitchord.version=$env:BUILD_VERSION"
+          .\gradlew.bat :shared:jvmTest :desktopApp:test "-Pmuses.version=$env:BUILD_VERSION"
 
       - name: Build Windows MSI
         shell: pwsh
         env:
           BUILD_VERSION: ${{ inputs.version || '1.8-dev' }}
         run: |
-          .\gradlew.bat :desktopApp:packageMsi :desktopApp:createDistributable "-Pbitchord.version=$env:BUILD_VERSION"
+          .\gradlew.bat :desktopApp:packageMsi :desktopApp:createDistributable "-Pmuses.version=$env:BUILD_VERSION"
 
       - name: Verify packaged SMTC DLL and seek callback
         shell: pwsh
@@ -97,7 +97,7 @@ jobs:
 
           $entries = & jar tf $jar.FullName
 
-          if ($entries -notcontains "native/bitchord_smtc.dll") {
+          if ($entries -notcontains "native/muses_smtc.dll") {
             throw "Windows SMTC DLL is missing from the application JAR."
           }
 
@@ -105,10 +105,10 @@ jobs:
           New-Item -ItemType Directory -Force $temp | Out-Null
 
           Push-Location $temp
-          & jar xf $jar.FullName "native/bitchord_smtc.dll"
+          & jar xf $jar.FullName "native/muses_smtc.dll"
           Pop-Location
 
-          $dll = Join-Path $temp "native/bitchord_smtc.dll"
+          $dll = Join-Path $temp "native/muses_smtc.dll"
           $bytes = [System.IO.File]::ReadAllBytes($dll)
           $contents = [System.Text.Encoding]::ASCII.GetString($bytes)
 

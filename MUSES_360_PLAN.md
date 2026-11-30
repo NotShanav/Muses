@@ -24,15 +24,15 @@ Short replies. If the limit is near: stop adding code, write the HANDOFF section
 - `Main.kt`: `Window(undecorated = true on Windows, transparent = true when Mica/Acrylic is possible, resizable = true)`, opening state 1220x780 dp,
   `composeWindow.minimumSize = 900 x 600 dp` (`MIN_WINDOW_WIDTH_DP`, `MIN_WINDOW_HEIGHT_DP`) converted with the window's scale at creation only. The window
   is NOT re-measured when the display scale or orientation changes. There is no uncaught-exception handling around the window.
-- `DesktopWindowsFrame.kt` + `desktopApp/native/window/window_jni.cpp` (JNI DLL `bitchord_window`): the Win32 window keeps WS_THICKFRAME, `WM_NCCALCSIZE` gives the
+- `DesktopWindowsFrame.kt` + `desktopApp/native/window/window_jni.cpp` (JNI DLL `muses_window`): the Win32 window keeps WS_THICKFRAME, `WM_NCCALCSIZE` gives the
   whole surface to Compose (when maximized: the monitor work area), `WM_NCHITTEST` turns the outer `resize_border` (frame + padded border, DPI-scaled) of every
   edge into resize handles whenever the window is not maximized. No handling of `WM_DPICHANGED`, `WM_DISPLAYCHANGE`, rotation or `WM_GETMINMAXINFO`.
 - A transparent (layered) window lets mouse clicks fall through wherever the window's pixel alpha is 0.
 - Responsive layout today: `compact = maxWidth < 980.dp` in a few places (`DesktopApp.kt` ~4944 and the `compact` parameters); ~35 fixed `.width(<=3-4 digit>.dp)` / `widthIn(min = ...)`
   uses across `desktopApp` (grep them).
-- The app log is `desktop.log` under `$XDG_STATE_HOME/bitchord/` or `~/.local/state/bitchord/` (on Windows: `C:\Users\<name>\.local\state\bitchord\desktop.log`), written by `DesktopTrackLog`.
+- The app log is `desktop.log` under `$XDG_STATE_HOME/muses/` or `~/.local/state/muses/` (on Windows: `C:\Users\<name>\.local\state\muses\desktop.log`), written by `DesktopTrackLog`.
 
-- **The full-screen player and lyrics are the phone's, from `sharedUi` (shared with Android)**: `sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/NowPlayingScreen.kt`
+- **The full-screen player and lyrics are the phone's, from `sharedUi` (shared with Android)**: `sharedUi/src/jvmSharedMain/kotlin/com/music/muses/ui/player/NowPlayingScreen.kt`
   has `internal val PLAYER_MAX_WIDTH = 560.dp` (line ~296), used at ~2496 and ~3478 (portrait artwork/controls column and the lyrics column) and in `LandscapePlayer.kt` ~375; the player counts as
   narrow when `windowWidth <= PLAYER_MAX_WIDTH + PLAYER_GUTTER * 2` (~480). `PlayerHost` (`PlayerHost.kt`, `PlayerPlatform.host`) is the interface the desktop (`DesktopPlayerHost`) and Android implement.
   So in a portrait window wider than ~600 dp the player is a 560 dp phone column with empty bands on both sides.

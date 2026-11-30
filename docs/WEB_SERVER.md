@@ -109,7 +109,7 @@ exist only in memory while a voice request runs.
 
 ## Files
 
-Server (Kotlin, `desktopApp/src/main/kotlin/com/music/bitchord/desktop/`): `DesktopWeb*.kt`. Page:
+Server (Kotlin, `desktopApp/src/main/kotlin/com/music/muses/desktop/`): `DesktopWeb*.kt`. Page:
 `desktopApp/src/main/resources/web/` (`index.html`, `app.css`, `app.js`, `sw.js`, `manifest.webmanifest`, `js/*.js`,
 `js/pages/*.js`). Optional Node tests (Node 22+): `node desktopApp/web-tests/util.test.mjs`, `player.test.mjs`,
 `voice.test.mjs`. Manual checklist: `docs/WEB_UI_CHECKLIST.md`.

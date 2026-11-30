@@ -1,4 +1,4 @@
-# BitChord — Listen Together
+# Muses — Listen Together
 
 The party server behind **Listen together**: create a six-character code, share
 it, and up to five signed-in devices listen to the same thing at the same time.
@@ -258,14 +258,14 @@ Ubuntu 24.04, with Caddy in front for HTTPS and WebSockets. Files are in `deploy
    sudo DOMAIN=api.example.com bash deploy/setup.sh
    ```
 
-   It installs Go, builds the server into `/opt/bitchord-jam`, runs it as the
-   `bitchord-jam` systemd service on `:8000`, installs Caddy for the domain, and
+   It installs Go, builds the server into `/opt/muses-jam`, runs it as the
+   `muses-jam` systemd service on `:8000`, installs Caddy for the domain, and
    opens 80/443 in the VM's own iptables. Oracle's Ubuntu images carry a REJECT
    rule besides the security list, so both have to be opened. Re-run the same
    command to deploy a new build.
 
 Check it with `curl https://<domain>/healthz`. Logs are in
-`journalctl -u bitchord-jam` and `journalctl -u caddy`.
+`journalctl -u muses-jam` and `journalctl -u caddy`.
 
 ## Deploying to Render
 

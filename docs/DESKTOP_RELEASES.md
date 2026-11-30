@@ -8,10 +8,10 @@ breaks one of the rules below, the update check silently stops working for Linux
 ## 1. One version, stamped from one place
 
 - The version is a plain string such as `1.8` or `1.8-beta1`. No leading `v`.
-- `desktopApp/build.gradle.kts` reads it from `-Pbitchord.version=...` and falls back to a default
+- `desktopApp/build.gradle.kts` reads it from `-Pmuses.version=...` and falls back to a default
   (`appVersion`). CI passes the tag with the `v` removed (`v1.8` becomes `1.8`).
-- The app reads the same value at runtime from the `bitchord.version` system property. It is baked
-  into every package by `jvmArgs("-Dbitchord.version=$appVersion")` in the `compose.desktop`
+- The app reads the same value at runtime from the `muses.version` system property. It is baked
+  into every package by `jvmArgs("-Dmuses.version=$appVersion")` in the `compose.desktop`
   block of `desktopApp/build.gradle.kts`, which covers exe, msi, deb, rpm and the AppImage (it
   wraps the same app image, so `appimage.sh` needs nothing). Do not remove that line, and do not
   add a separate launcher that skips it: the app would then report the hardcoded fallback and the
@@ -59,7 +59,7 @@ running the new installer over the old one.
 
 Before publishing, confirm each of these on the built files, not just in the source:
 
-- [ ] Version stamped (`-Pbitchord.version=<v>`). Launch each built file and check Settings shows the
+- [ ] Version stamped (`-Pmuses.version=<v>`). Launch each built file and check Settings shows the
       same version.
 - [ ] `desktopVersionCode` is higher than the last published build.
 - [ ] The three files are named exactly as in section 3.
@@ -76,7 +76,7 @@ Before publishing, confirm each of these on the built files, not just in the sou
 Run an old build with the version forced low, against the real latest release:
 
 ```bash
-./gradlew :desktopApp:run -Pbitchord.version=0.1
+./gradlew :desktopApp:run -Pmuses.version=0.1
 ```
 
 The dialog should appear. Run it with the current published version and it should not.

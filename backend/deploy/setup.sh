@@ -32,19 +32,19 @@ if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go$GO_VERSION"; then
 fi
 
 echo "== build"
-id bitchord >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin bitchord
-install -d -o bitchord -g bitchord /opt/bitchord-jam
-(cd "$BACKEND_DIR" && /usr/local/go/bin/go build -o /opt/bitchord-jam/server .)
-chown bitchord:bitchord /opt/bitchord-jam/server
+id muses >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin muses
+install -d -o muses -g muses /opt/muses-jam
+(cd "$BACKEND_DIR" && /usr/local/go/bin/go build -o /opt/muses-jam/server .)
+chown muses:muses /opt/muses-jam/server
 
 echo "== service"
-install -m 644 "$BACKEND_DIR/deploy/bitchord-jam.service" /etc/systemd/system/bitchord-jam.service
+install -m 644 "$BACKEND_DIR/deploy/muses-jam.service" /etc/systemd/system/muses-jam.service
 systemctl daemon-reload
-systemctl enable bitchord-jam
-systemctl restart bitchord-jam
-install -m 644 "$BACKEND_DIR/deploy/bitchord-keepalive.service" /etc/systemd/system/bitchord-keepalive.service
+systemctl enable muses-jam
+systemctl restart muses-jam
+install -m 644 "$BACKEND_DIR/deploy/muses-keepalive.service" /etc/systemd/system/muses-keepalive.service
 systemctl daemon-reload
-systemctl enable --now bitchord-keepalive
+systemctl enable --now muses-keepalive
 
 echo "== caddy (HTTPS + WebSocket proxy)"
 if ! command -v caddy >/dev/null; then
@@ -59,8 +59,8 @@ if ! cmp -s /tmp/Caddyfile /etc/caddy/Caddyfile; then
 fi
 
 echo "== deploy hook"
-echo "$DOMAIN" > /etc/bitchord-domain
-install -m 755 "$BACKEND_DIR/deploy/bitchord-deploy.sh" /usr/local/sbin/bitchord-deploy
+echo "$DOMAIN" > /etc/muses-domain
+install -m 755 "$BACKEND_DIR/deploy/muses-deploy.sh" /usr/local/sbin/muses-deploy
 
 echo "== firewall"
 # Oracle's Ubuntu images ship an iptables REJECT rule that blocks everything

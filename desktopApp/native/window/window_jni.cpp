@@ -30,7 +30,7 @@ HWND g_window = nullptr;
 WNDPROC g_original_proc = nullptr;
 
 // Posted from Java to start a caption drag on the thread that owns the window; see frame_proc.
-constexpr UINT WM_BITCHORD_DRAG = WM_APP + 0x42;
+constexpr UINT WM_MUSES_DRAG = WM_APP + 0x42;
 // SC_MOVE through the caption: the same move loop a real title bar starts.
 constexpr WPARAM SC_DRAGMOVE = SC_MOVE | HTCAPTION;
 
@@ -86,7 +86,7 @@ std::atomic<int> g_size_rect[4] = {};
 // How many times the maximize fix ran for the current maximize; capped so it can never loop.
 std::atomic<int> g_fix_attempts{0};
 // Posted to ourselves after a maximize that did not end up on the work area; see frame_proc.
-constexpr UINT WM_BITCHORD_FIXMAX = WM_APP + 0x43;
+constexpr UINT WM_MUSES_FIXMAX = WM_APP + 0x43;
 // The backdrop last asked for, so a refresh can put the same frame margins back.
 std::atomic<int> g_backdrop_kind{0};
 
@@ -224,7 +224,7 @@ LRESULT CALLBACK frame_proc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
             // Snap-to-top and maximize must fill the work area of this monitor. If they stopped
             // short (a stale rect, a rotated monitor), say so once and let the posted message fix it.
             if (wparam == SIZE_MAXIMIZED) {
-                PostMessageW(window, WM_BITCHORD_FIXMAX, 0, 0);
+                PostMessageW(window, WM_MUSES_FIXMAX, 0, 0);
             } else {
                 g_fix_attempts.store(0);
             }
@@ -232,7 +232,7 @@ LRESULT CALLBACK frame_proc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         return handled;
     }
 
-    if (message == WM_BITCHORD_FIXMAX) {
+    if (message == WM_MUSES_FIXMAX) {
         if (IsZoomed(window)) {
             RECT work{}, rect{};
             if (work_area_of(window, &work, nullptr) && GetWindowRect(window, &rect) != FALSE) {
@@ -268,7 +268,7 @@ LRESULT CALLBACK frame_proc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         return handled;
     }
 
-    if (message == WM_BITCHORD_DRAG) {
+    if (message == WM_MUSES_DRAG) {
         // Windows moves the window itself from here, as it does for a system caption: DWM slides
         // the composed surface, so nothing is exposed to be filled with the class brush (the white
         // band an AWT setLocation per mouse event left along the edges), and Aero Snap and
@@ -756,7 +756,7 @@ void cache_callback(JNIEnv* env) {
     if (env == nullptr || g_cb_method.load() != nullptr) return;
     std::lock_guard<std::mutex> guard(g_cb_mutex);
     if (g_cb_method.load() != nullptr) return;
-    jclass local = env->FindClass("com/music/bitchord/desktop/DesktopWindowsAudio");
+    jclass local = env->FindClass("com/music/muses/desktop/DesktopWindowsAudio");
     if (local == nullptr) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         trace_add(EV_JNI_FAIL, 1, 0);
@@ -1414,31 +1414,31 @@ jobjectArray list_devices(JNIEnv* env) {
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeInstall(
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeInstall(
     JNIEnv* env, jclass, jstring title) {
     return install_frame(find_window(env, title)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeMinimize(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeMinimize(JNIEnv*, jclass) {
     return send_system_command(SC_MINIMIZE) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeSetBackdrop(JNIEnv*, jclass, jint kind) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeSetBackdrop(JNIEnv*, jclass, jint kind) {
     return set_backdrop(g_window, static_cast<int>(kind)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeStartDrag(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeStartDrag(JNIEnv*, jclass) {
     HWND window = g_window;
     return window != nullptr && IsWindow(window) &&
-        PostMessageW(window, WM_BITCHORD_DRAG, 0, 0) != 0
+        PostMessageW(window, WM_MUSES_DRAG, 0, 0) != 0
         ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeToggleMaximize(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeToggleMaximize(JNIEnv*, jclass) {
     HWND window = g_window;
     if (window == nullptr || !IsWindow(window)) return JNI_FALSE;
     return send_system_command(IsZoomed(window) ? SC_RESTORE : SC_MAXIMIZE)
@@ -1446,7 +1446,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeToggleMaximize(JNIEnv*
 }
 
 JNIEXPORT jintArray JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeLastSize(JNIEnv* env, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeLastSize(JNIEnv* env, jclass) {
     jint values[6] = {
         g_size_counter.load(), g_size_type.load(), g_size_rect[0].load(),
         g_size_rect[1].load(), g_size_rect[2].load(), g_size_rect[3].load()};
@@ -1456,18 +1456,18 @@ Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeLastSize(JNIEnv* env, 
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeDisplayGeneration(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeDisplayGeneration(JNIEnv*, jclass) {
     return static_cast<jlong>(g_display_generation.load());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativePostureGeneration(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativePostureGeneration(JNIEnv*, jclass) {
     return static_cast<jlong>(g_posture_generation.load());
 }
 
 /** Bit 0: tablet (slate) mode right now. Bit 1: the machine has touch/tablet hardware. Bit 2: docked. */
 JNIEXPORT jint JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativePosture(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativePosture(JNIEnv*, jclass) {
     jint flags = 0;
     // SM_CONVERTIBLESLATEMODE is 0 in slate mode and 1 in laptop mode.
     if (GetSystemMetrics(SM_CONVERTIBLESLATEMODE) == 0) flags |= 1;
@@ -1479,7 +1479,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativePosture(JNIEnv*, jclas
 
 /** {left, top, right, bottom, dpi} of the work area of the monitor the window is on, in pixels. */
 JNIEXPORT jintArray JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeWorkArea(JNIEnv* env, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeWorkArea(JNIEnv* env, jclass) {
     HWND window = g_window;
     RECT work{};
     if (window == nullptr || !IsWindow(window) || !work_area_of(window, &work, nullptr)) return nullptr;
@@ -1494,7 +1494,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeWorkArea(JNIEnv* env, 
  * restore does to a window whose composed surface went stale, without moving anything.
  */
 JNIEXPORT jboolean JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsFrame_nativeRefreshFrame(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeRefreshFrame(JNIEnv*, jclass) {
     HWND window = g_window;
     if (window == nullptr || !IsWindow(window)) return JNI_FALSE;
     const int kind = g_backdrop_kind.load();
@@ -1522,7 +1522,7 @@ JNI_OnLoad(JavaVM* vm, void*) {
 
 /** AUDIO FIX: where audio-trace.log goes (the folder desktop.log lives in). Starts the watchdog. */
 JNIEXPORT void JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeSetTracePath(JNIEnv* env, jclass, jstring path) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeSetTracePath(JNIEnv* env, jclass, jstring path) {
     if (path == nullptr) return;
     const jchar* chars = env->GetStringChars(path, nullptr);
     if (chars == nullptr) return;
@@ -1534,12 +1534,12 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeSetTracePath(JNIEnv* e
 
 /** AUDIO FIX: asks the watchdog to write the trace now (the Kotlin freeze watchdog calls it). */
 JNIEXPORT void JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeFlushTrace(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeFlushTrace(JNIEnv*, jclass) {
     g_flush_requested = true;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeOpen(
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeOpen(
     JNIEnv* env,
     jclass,
     jstring device,
@@ -1562,14 +1562,14 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeOpen(
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeDevices(JNIEnv* env, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeDevices(JNIEnv* env, jclass) {
     if (g_vm == nullptr) env->GetJavaVM(&g_vm);
     cache_callback(env);
     return list_devices(env);
 }
 
 JNIEXPORT jint JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeWrite(
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeWrite(
     JNIEnv* env, jclass, jfloatArray samples, jint count, jfloat gain) {
     if (samples == nullptr || count <= 0) return 0;
     const jsize available = env->GetArrayLength(samples);
@@ -1583,7 +1583,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeWrite(
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeFramesPlayed(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeFramesPlayed(JNIEnv*, jclass) {
     // AUDIO FIX: never queue behind a stream rebuild. If the stream is busy, answer with the
     // last count computed instead of waiting.
     std::unique_lock<std::mutex> guard(g_audio_mutex, std::try_to_lock);
@@ -1593,7 +1593,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeFramesPlayed(JNIEnv*, 
 }
 
 JNIEXPORT void JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativePause(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativePause(JNIEnv*, jclass) {
     AudioLock guard(EN_PAUSE);
     ComScope com;
     if (!g_audio_started) return;
@@ -1605,7 +1605,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativePause(JNIEnv*, jclass)
 }
 
 JNIEXPORT void JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeResume(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeResume(JNIEnv*, jclass) {
     AudioLock guard(EN_RESUME);
     if (g_audio_started && !g_audio_reroute && !g_audio_invalidated) return;
     ComScope com;
@@ -1622,7 +1622,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeResume(JNIEnv*, jclass
 }
 
 JNIEXPORT void JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeFlush(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeFlush(JNIEnv*, jclass) {
     AudioLock guard(EN_FLUSH);
     ComScope com;
     if (g_audio_client == nullptr) {
@@ -1643,7 +1643,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeFlush(JNIEnv*, jclass)
 }
 
 JNIEXPORT void JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeDrain(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeDrain(JNIEnv*, jclass) {
     // AUDIO FIX: bounded. Waits only while a running stream's padding keeps falling, for at most
     // 3 s in all and 1 s without progress (the buffer is 200 ms), and not at all when paused,
     // when nothing would ever drain.
@@ -1677,7 +1677,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeDrain(JNIEnv*, jclass)
 }
 
 JNIEXPORT void JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeClose(JNIEnv*, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeClose(JNIEnv*, jclass) {
     AudioLock guard(EN_CLOSE);
     ComScope com;
     release_audio_locked();
@@ -1687,7 +1687,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeClose(JNIEnv*, jclass)
 // answer at once even while a stream is being rebuilt (the pipeline panel reads the device name
 // from the UI thread).
 JNIEXPORT jstring JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeDeviceName(JNIEnv* env, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeDeviceName(JNIEnv* env, jclass) {
     const std::wstring name = copy_device_name();
     return env->NewString(
         reinterpret_cast<const jchar*>(name.c_str()),
@@ -1695,7 +1695,7 @@ Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeDeviceName(JNIEnv* env
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_music_bitchord_desktop_DesktopWindowsAudio_nativeLastError(JNIEnv* env, jclass) {
+Java_com_music_muses_desktop_DesktopWindowsAudio_nativeLastError(JNIEnv* env, jclass) {
     const std::wstring text = copy_error_text();
     return env->NewString(
         reinterpret_cast<const jchar*>(text.c_str()),

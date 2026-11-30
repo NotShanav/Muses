@@ -14,7 +14,7 @@ You are finishing half of "X2: better matching accuracy" from `MUSES_VOICE_FIX_P
 - If you run low on budget: stop, write the HANDOFF section with a **Deferred** list, output the zip.
 
 ## 1. What Part A already did (do not rewrite; extend only where stated)
-All in `desktopApp/src/main/kotlin/com/music/bitchord/desktop/`, package `com.music.bitchord.desktop`, all `internal`:
+All in `desktopApp/src/main/kotlin/com/music/muses/desktop/`, package `com.music.muses.desktop`, all `internal`:
 
 | File | Contents |
 |---|---|
