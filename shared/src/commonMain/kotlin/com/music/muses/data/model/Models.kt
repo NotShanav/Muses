@@ -272,6 +272,14 @@ fun ShelfItem.coverAt(px: Int): String? {
     return thumbnailUrl.artworkAt(px)
 }
 
+/** As [ShelfItem.coverAt], for a search result's playlist row. */
+fun BrowseItem.coverAt(px: Int): String? {
+    if (browseId.startsWith("VL")) {
+        ArtworkOverrides.playlistResolver?.invoke(browseId)?.let { return it }
+    }
+    return thumbnailUrl.artworkAt(px)
+}
+
 private val SIZE_HINT = Regex("""w\d+-h\d+""")
 
 /**
