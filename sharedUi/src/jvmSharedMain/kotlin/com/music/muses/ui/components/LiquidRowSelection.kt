@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawStyle
@@ -55,13 +56,13 @@ private fun DrawScope.paintOutline(outline: Outline, brush: Brush, style: DrawSt
         is Outline.Rectangle -> drawRect(
             brush = brush,
             topLeft = Offset(outline.rect.left, outline.rect.top),
-            size = outline.rect.size,
+            size = Size(outline.rect.width, outline.rect.height),
             style = style,
         )
         is Outline.Rounded -> drawRoundRect(
             brush = brush,
             topLeft = Offset(outline.roundRect.left, outline.roundRect.top),
-            size = outline.roundRect.size,
+            size = Size(outline.roundRect.width, outline.roundRect.height),
             cornerRadius = CornerRadius(outline.roundRect.topLeftCornerRadius.x, outline.roundRect.topLeftCornerRadius.y),
             style = style,
         )
