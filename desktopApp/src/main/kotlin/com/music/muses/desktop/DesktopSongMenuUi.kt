@@ -292,18 +292,6 @@ internal fun DesktopSongMenu(
             }
         }
 
-        // Local-only: swaps the picture on this device, never the service's own cover.
-        DesktopMenuDivider()
-        DesktopMenuRow(
-            icon = Icons.Rounded.Image,
-            label = "Change cover (this device only)",
-        ) { DesktopCoverOverrides.choose(song.thumbnailUrl) { onDismiss() } }
-        if (DesktopCoverOverrides.hasOverride(song.thumbnailUrl)) {
-            DesktopMenuRow(
-                icon = Icons.AutoMirrored.Rounded.Undo,
-                label = "Reset cover",
-            ) { DesktopCoverOverrides.reset(song.thumbnailUrl); onDismiss() }
-        }
         DesktopMenuDivider()
         DesktopMenuRow(
             icon = Icons.Rounded.Bedtime,

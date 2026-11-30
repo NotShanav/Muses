@@ -49,12 +49,24 @@ internal object DesktopLiquidClip {
             // A piece that sits wholly inside this one (the nav's selector inside the tab group) can never
             // cover this piece's outer edge, so it must not shrink the edge to a 1 px skin: that is what
             // cut the Home / Explore / Library glass off.
-            if (contains(own, other) && !contains(other, own)) continue
+            // While a tab is pressed the selector swells past the group's edge, so it no longer lies wholly
+            // inside it: a smaller piece that overlaps this one counts the same way, or the group's edge
+            // shrinks to a skin the moment you press (the cut-off border).
+            if (sitsOn(own, other)) continue
             nearest = min(nearest, DesktopLiquidMath.gap(own, other))
         }
         if (nearest == Float.POSITIVE_INFINITY) return marginPx
         return max(min(own.merge / 2f, nearest / 2f + 1f), 1f)
     }
+
+    /** True when [other] is a smaller piece resting on [own]: wholly inside it, or overlapping it. */
+    internal fun sitsOn(own: LiquidShapeSpec, other: LiquidShapeSpec): Boolean {
+        if (contains(own, other) && !contains(other, own)) return true
+        val overlaps = other.left < own.right && other.right > own.left && other.top < own.bottom && other.bottom > own.top
+        return overlaps && area(other) < area(own) - 1f
+    }
+
+    private fun area(s: LiquidShapeSpec): Float = (s.right - s.left) * (s.bottom - s.top)
 
     /** True when [inner]'s rectangle lies entirely within [outer]'s. */
     internal fun contains(outer: LiquidShapeSpec, inner: LiquidShapeSpec): Boolean =

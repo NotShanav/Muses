@@ -3783,6 +3783,7 @@ fun MusesDesktopApp() {
                     playlistMenuItem?.let { target -> // UI U2 hook
                         DesktopPlaylistMenu(
                             title = target.title,
+                            browseId = target.browseId,
                             pinned = target.browseId in pinnedPlaylistIds,
                             canEdit = accountPlaylists.any { it.browseId.removePrefix("VL") == target.browseId?.removePrefix("VL") },
                             onAction = { action -> runPlaylistAction(target, action) },
@@ -8218,7 +8219,8 @@ private fun DesktopCollectionPage(
                     }
                     Box(Modifier.size(286.dp.fitWindow(24.dp)).clip(RoundedCornerShape(8.dp))) { // 360 T2 hook
                         DesktopArtwork(
-                            collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl,
+                            DesktopCoverOverrides.resolve(collection.browseId)
+                                ?: collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl,
                             Modifier.fillMaxSize(),
                         )
                         albumCanvas?.let {

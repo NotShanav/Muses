@@ -11,23 +11,22 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /**
- * Covers the listener replaced, on this device only.
+ * Playlist covers the listener replaced, on this device only.
  *
- * A picture chosen here is copied into the app's own folder and drawn instead of the service's artwork
- * wherever that cover appears (rows, cards, the pill, the player). Nothing is uploaded and the
- * YouTube Music playlist or album is never touched. The cover is identified by its artwork address with
- * the size hint and query removed, so every size of one cover, and every track that shares it, agree.
+ * A picture chosen here is copied into the app's own folder and drawn instead of the playlist's own
+ * cover (Library cards, shelves, search results and the playlist page). Songs are never affected, even
+ * when a playlist's cover is one of its tracks' artwork. Nothing is uploaded and the YouTube Music
+ * playlist is never touched. A cover is identified by the playlist id.
  */
 internal object DesktopCoverOverrides {
 
-    private val sizeHint = Regex("""w\d+-h\d+""")
     private val extensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")
 
     /** Cover key to file URI. Snapshot state, so a row that asked for a cover redraws when it changes. */
     private val covers = mutableStateMapOf<String, String>()
     private var loaded = false
 
-    internal fun key(url: String): String = url.replace(sizeHint, "").substringBefore('?')
+    internal fun key(playlistId: String): String = "playlist:" + playlistId.removePrefix("VL")
 
     private fun root(): Path {
         val base = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
@@ -48,47 +47,49 @@ internal object DesktopCoverOverrides {
                     Files.readAllLines(index).forEach { line ->
                         val at = line.indexOf('\t')
                         if (at <= 0) return@forEach
+                        val key = line.substring(0, at)
+                        if (!key.startsWith("playlist:")) return@forEach // an older, per-song entry: no longer used
                         val file = root().resolve(line.substring(at + 1))
-                        if (Files.isRegularFile(file)) covers[line.substring(0, at)] = file.toUri().toString()
+                        if (Files.isRegularFile(file)) covers[key] = file.toUri().toString()
                     }
                 }
             }
         }
-        ArtworkOverrides.resolver = { url -> resolve(url) }
+        ArtworkOverrides.playlistResolver = { id -> resolve(id) }
     }
 
-    /** The replacement's file URI for [url], or null. Reads snapshot state, so call it where drawing is tracked. */
-    fun resolve(url: String?): String? = if (url.isNullOrBlank()) null else covers[key(url)]
+    /** The replacement's file URI for playlist [id], or null. Reads snapshot state, so call it where drawing is tracked. */
+    fun resolve(id: String?): String? = if (id.isNullOrBlank()) null else covers[key(id)]
 
-    fun hasOverride(url: String?): Boolean = resolve(url) != null
+    fun hasOverride(id: String?): Boolean = resolve(id) != null
 
     /**
      * Opens the system's file chooser (off the UI thread), copies the picture into the covers folder and
      * switches the cover to it. [onDone] gets true when a picture was chosen and kept.
      */
-    fun choose(url: String?, onDone: (Boolean) -> Unit = {}) {
-        if (url.isNullOrBlank()) {
+    fun choose(id: String?, onDone: (Boolean) -> Unit = {}) {
+        if (id.isNullOrBlank()) {
             onDone(false)
             return
         }
         Thread {
             val kept = runCatching {
-                val dialog = FileDialog(null as Frame?, "Choose a cover (this device only)", FileDialog.LOAD)
+                val dialog = FileDialog(null as Frame?, "Choose a playlist cover (this device only)", FileDialog.LOAD)
                 dialog.setFilenameFilter { _, name -> name.substringAfterLast('.', "").lowercase() in extensions }
                 dialog.isVisible = true
                 val name = dialog.file ?: return@runCatching false
                 val picked = File(dialog.directory ?: "", name)
                 val ext = picked.extension.lowercase()
                 if (ext !in extensions || !picked.isFile) return@runCatching false
-                set(url, picked.toPath(), ext)
+                set(id, picked.toPath(), ext)
                 true
             }.getOrDefault(false)
             onDone(kept)
         }.also { it.isDaemon = true; it.name = "muses-cover-picker" }.start()
     }
 
-    private fun set(url: String, picture: Path, ext: String) {
-        val key = key(url)
+    private fun set(id: String, picture: Path, ext: String) {
+        val key = key(id)
         Files.createDirectories(root())
         val name = hash(key) + "-" + System.currentTimeMillis() + "." + ext
         val target = root().resolve(name)
@@ -98,10 +99,10 @@ internal object DesktopCoverOverrides {
         save()
     }
 
-    /** Back to the service's own cover. */
-    fun reset(url: String?) {
-        if (url.isNullOrBlank()) return
-        val old = covers.remove(key(url)) ?: return
+    /** Back to the playlist's own cover. */
+    fun reset(id: String?) {
+        if (id.isNullOrBlank()) return
+        val old = covers.remove(key(id)) ?: return
         removeFile(old)
         save()
     }

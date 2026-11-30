@@ -68,6 +68,7 @@ import com.music.muses.data.model.BrowseType
 import com.music.muses.data.model.ROW_ART_PX
 import com.music.muses.data.model.SearchFilter
 import com.music.muses.data.model.artworkAt
+import com.music.muses.data.model.coverAt
 import com.music.muses.data.model.SearchResult
 import com.music.muses.data.model.Song
 import com.music.muses.data.model.isSameTrackAs
@@ -839,7 +840,7 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
-            model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+            model = item.coverAt(ROW_ART_PX),
             contentDescription = null,
             modifier = Modifier
                 .size(52.dp)

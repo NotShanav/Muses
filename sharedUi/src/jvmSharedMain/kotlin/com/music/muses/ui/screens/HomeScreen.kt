@@ -83,6 +83,7 @@ import com.music.muses.data.model.Song
 import com.music.muses.data.model.UiState
 import java.util.Locale
 import com.music.muses.data.model.artworkAt
+import com.music.muses.data.model.coverAt
 import com.music.muses.data.settings.LibraryViewType
 import com.music.muses.ui.components.HERO_CARD_RATIO
 import com.music.muses.ui.components.MessageState
@@ -851,7 +852,7 @@ private fun QuickPicksShelf(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AsyncImage(
-                        model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                        model = item.coverAt(ROW_ART_PX),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(48.dp).artSourceFor(item.videoId).clip(RoundedCornerShape(12.dp)), // UI U6 hook
@@ -948,7 +949,7 @@ private fun HeroCard(
             .contextClick(onLongPress),
     ) {
         AsyncImage(
-            model = item.thumbnailUrl.artworkAt(HEADER_ART_PX),
+            model = item.coverAt(HEADER_ART_PX),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().artSourceFor(item.videoId), // UI U6 hook
@@ -1193,7 +1194,7 @@ internal fun ShelfCard(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     AsyncImage(
-                        model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                        model = item.coverAt(CARD_ART_PX),
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().artSourceFor(item.videoId), // UI U6 hook

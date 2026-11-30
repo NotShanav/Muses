@@ -27,6 +27,7 @@ internal enum class DesktopPlaylistAction { PLAY, SHUFFLE, PLAY_NEXT, ADD_TO_QUE
 @Composable
 internal fun DesktopPlaylistMenu(
     title: String,
+    browseId: String?,
     pinned: Boolean,
     canEdit: Boolean,
     onAction: (DesktopPlaylistAction) -> Unit,
@@ -60,6 +61,10 @@ internal fun DesktopPlaylistMenu(
             row("Play next") { onAction(DesktopPlaylistAction.PLAY_NEXT) }
             row("Add to queue") { onAction(DesktopPlaylistAction.ADD_TO_QUEUE) }
             row(if (pinned) "Unpin" else "Pin to top") { onTogglePin() }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+            // Local-only: swaps this playlist's picture on this device, never the playlist on YouTube Music.
+            row("Change cover (this device only)") { DesktopCoverOverrides.choose(browseId) }
+            if (DesktopCoverOverrides.hasOverride(browseId)) row("Reset cover") { DesktopCoverOverrides.reset(browseId) }
             if (canEdit) {
                 HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
                 row("Rename") { onAction(DesktopPlaylistAction.RENAME) }

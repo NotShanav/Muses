@@ -111,4 +111,13 @@ class DesktopLiquidRegistryTest {
         // the selector sits inside the group: it stays a skin, the group draws the outside
         assertEquals(1f, DesktopLiquidClip.inflate(selector, listOf(group, selector), 52f))
     }
+
+    @Test
+    fun aPressedSelectorPokingOutOfTheGroupDoesNotCutTheGroupEdge() {
+        val group = LiquidShapeSpec("group", 0f, 0f, 246f, 40f, 999f, 24f)
+        // pressed: the selector swells 7 px left and right, 3 px up and down, past the group's edge
+        val selector = LiquidShapeSpec("selector", -7f, -3f, 89f, 43f, 999f, 24f)
+        assertEquals(52f, DesktopLiquidClip.inflate(group, listOf(group, selector), 52f))
+        assertEquals(1f, DesktopLiquidClip.inflate(selector, listOf(group, selector), 52f))
+    }
 }

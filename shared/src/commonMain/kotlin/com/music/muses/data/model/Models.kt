@@ -250,18 +250,26 @@ fun String?.durationMillis(): Long {
 /** As [Song.artworkAt], for artwork that isn't a track's. */
 fun String?.artworkAt(px: Int): String? {
     val url = this ?: return null
-    // A cover the listener replaced on this device wins over whatever the service sent.
-    ArtworkOverrides.resolver?.invoke(url)?.let { return it }
     return url.replace(SIZE_HINT, "w$px-h$px")
 }
 
 /**
- * Local-only cover replacement. The desktop app installs [resolver]; it answers with a file URI for a
- * cover the listener replaced on this device, or null. Nothing here is ever sent to the service.
+ * Local-only playlist cover replacement. The desktop app installs [playlistResolver]; it answers with a
+ * file URI for a playlist cover the listener replaced on this device, or null. Nothing here is ever
+ * sent to the service, and songs never go through it.
  */
 object ArtworkOverrides {
     @Volatile
-    var resolver: ((String) -> String?)? = null
+    var playlistResolver: ((String) -> String?)? = null
+}
+
+/** Artwork of a shelf item: a playlist's replaced cover when there is one, otherwise as [artworkAt]. */
+fun ShelfItem.coverAt(px: Int): String? {
+    val id = browseId
+    if (videoId == null && id != null && id.startsWith("VL")) {
+        ArtworkOverrides.playlistResolver?.invoke(id)?.let { return it }
+    }
+    return thumbnailUrl.artworkAt(px)
 }
 
 private val SIZE_HINT = Regex("""w\d+-h\d+""")

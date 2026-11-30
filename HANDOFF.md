@@ -2003,3 +2003,9 @@ Nav group no longer clipped to a 1 px skin (nested pieces keep their full edge);
 `LICENSE`, `NOTICE.md` and the "(BitChord adaptation)" copyright headers (GPL-3.0 requires them); invite domain is `muses.invalid` (set `JamInvite.ORIGIN`, `JamInviteLink`, manifest to your own); backend Go module path still has the original owner's name; Android applicationId is now `com.music.muses`, so phones see a new app.
 ### Next
 Push, run the Windows workflow and the Android check, send the raw compile log.
+
+### Cover change moved from songs to playlists (NOT compiled)
+"Change cover (this device only)" / "Reset cover" are now in the playlist menu (`DesktopPlaylistMenu`, new param `browseId`), not the song menu. Keyed by playlist id (`playlist:<id>`, "VL" stripped), so songs never change even when a playlist cover is a track's art. Hook: `ArtworkOverrides.playlistResolver` + `ShelfItem.coverAt(px)` (Models.kt), used by the four shelf-item art sites in `HomeScreen.kt` / `SearchScreen.kt`, and the playlist page header in `DesktopApp.kt`. `String?.artworkAt` and `DesktopArtworkCache` are back to plain URLs. Old per-song entries in `covers.tsv` are ignored.
+
+### Nav pill cut off while pressed (NOT compiled)
+Pressing a tab swells the selector 7/3 dp past the group, so it no longer lay wholly inside it and `DesktopLiquidClip.inflate` counted it as a neighbour: the group's glass edge shrank to a 1 px skin (the clipped border). `sitsOn` now also skips a smaller piece that overlaps; test added in `DesktopLiquidRegistryTest`.

@@ -51,13 +51,11 @@ internal object DesktopArtworkCache {
 
     /** The decoded bitmap if it is already held; never downloads. */
     fun cached(url: String?): ImageBitmap? {
-        val target = DesktopCoverOverrides.resolve(url) ?: url
-        return if (target.isNullOrBlank()) null else images.get(target)
+        return if (url.isNullOrBlank()) null else images.get(url)
     }
 
     suspend fun load(requested: String?): ImageBitmap? {
-        // A cover the listener replaced on this device is read from its file, at any size asked for.
-        val url = DesktopCoverOverrides.resolve(requested) ?: requested
+        val url = requested
         if (url.isNullOrBlank()) return null
         images.get(url)?.let { return it }
         return runCatching {
@@ -78,7 +76,7 @@ fun DesktopArtwork(
     contentDescription: String? = null,
     px: Int? = null,
 ) {
-    val sized = if (px != null) url.artworkAt(px) else (DesktopCoverOverrides.resolve(url) ?: url)
+    val sized = if (px != null) url.artworkAt(px) else url
     // Lets the artwork transition find the thumbnail that was clicked. Keyed by the ORIGINAL url.
     val reportKey = if (url.isNullOrBlank()) null else "url:$url"
     val myCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
