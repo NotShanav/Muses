@@ -470,3 +470,8 @@ Push, read the compile log, try export then import twice and check the second sa
 **Still mentions Android (owner or later prompt):** `docs/LYRICS_TRANSLATION.md` (links to `app/...`), `docs/BUDS_SYNC.md`, `backend/README.md`, `native/ffmpeg/build.sh` (Android Media3 FFmpeg, writes `app/src/main/jniLibs`), `desktopApp/native/CMakeLists.txt` comment line 5, `.gitignore` (`/app/build/`, harmless).
 **Deferred:** anything that needs a compiler. Unchecked: the `expect` declarations in `sharedUi` `jvmSharedMain` (Haptics, ContextClick, StatusBarIcons, PlayerPlatformUi, ArtworkPixels) must each have a `jvmMain` actual. No `import android.*` remains in the JVM source sets.
 **Exact next step:** owner runs the delete steps above (with the keep-checkout), pushes, lets `desktop-fast.yml` compile, sends the log.
+
+## P22-fix1 First CI compile errors (NOT compiled)
+**Did:** fixed the 3 errors from the first Windows build. `cast/CastChannel.kt`: `BufferOverflow` lives in `kotlinx.coroutines.channels`, not `.flow` (import fixed). `DesktopApp.kt` ~7225: the Account row passed `onOpenIntegrations` positionally; since P07 added `detail` before `onClick` it bound to `detail`; now `onClick = onOpenIntegrations`. Scanned every `SettingsRow` call: no other positional 4th argument.
+**Files:** `cast/CastChannel.kt`, `DesktopApp.kt`.
+**Exact next step:** push, send the next compile log (more errors may be hidden behind these, the compiler stops per module).

@@ -7222,7 +7222,7 @@ private fun DesktopSettingsScreen(
                         Icons.Rounded.Share,
                         DesktopStrings["account_integrations", "Account & integrations"],
                         DesktopStrings["d_discord_rich_presence_last_fm_and_listenbrainz", "Discord rich presence, Last.fm and ListenBrainz"],
-                        onOpenIntegrations,
+                        onClick = onOpenIntegrations,
                     )
                 }
                 DesktopDataTransferGroup() // DATA P15 hook
