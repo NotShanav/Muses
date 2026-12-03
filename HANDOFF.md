@@ -480,3 +480,10 @@ Push, read the compile log, try export then import twice and check the second sa
 **Did:** main sources now compile (`:desktopApp:compileKotlin` passed, only warnings). `compileTestKotlin` failed: `src/test/.../cast/FakeCastChannel.kt` had the same wrong `BufferOverflow` import (`flow` instead of `channels`). Fixed; no other file has it.
 **Files:** `desktopApp/src/test/kotlin/com/music/muses/desktop/cast/FakeCastChannel.kt`, `HANDOFF.md`.
 **Exact next step:** push; send the next log (test failures, if any, come after this).
+
+## P22-fix3 Cast picker finds no devices (NOT compiled, tests NOT run)
+**Did:** the app builds and the picker opens, but it lists nothing while Chrome on the same PC sees the speaker and a Fire TV Stick. Likely cause: `JmdnsCastDiscovery` bound ONE adapter (the first up private IPv4), which on this PC can be a virtual one (Hyper-V/WSL, VirtualBox, Voicemeeter, VPN). Now it opens one JmDNS per usable adapter (max 4): first the adapter the OS uses to reach the internet (UDP connect to 8.8.8.8, nothing is sent), then every other up, multicast, private-IPv4 adapter whose name does not look virtual. Devices from all are merged. `CastDeviceParser` and the `CastDiscovery` interface are unchanged.
+**Files:** `cast/CastDiscovery.kt` only.
+**Decisions:** errors are still swallowed per adapter (an adapter without multicast is skipped). A removal seen on one adapter removes the device from the list even if another adapter still sees it (minor).
+**If it still finds nothing:** Windows Firewall. The first time, Windows asks to allow `java.exe` / Muses on private networks; if that prompt was closed or "Cancel" was pressed, inbound mDNS replies are blocked. Allow it in Windows Security > Firewall > Allow an app, tick Private (and Public if the Wi-Fi is set to Public). Also set the Wi-Fi network profile to Private.
+**Exact next step:** push, open the picker with the speaker on the same Wi-Fi. If still empty, add a debug line listing the adapters tried (next prompt).

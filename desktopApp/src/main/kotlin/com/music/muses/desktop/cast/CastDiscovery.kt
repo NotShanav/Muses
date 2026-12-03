@@ -78,8 +78,8 @@ class JmdnsCastDiscovery : CastDiscovery {
     private val lock = Any()
     private var wanted: Boolean = false
     private val found: MutableMap<String, CastDevice> = LinkedHashMap()
-    private var jmdns: JmDNS? = null
-    private var listener: ServiceListener? = null
+    private val instances: MutableList<JmDNS> = ArrayList()
+    private val listeners: MutableList<ServiceListener> = ArrayList()
 
     // One thread, so a start and a stop can never overlap: JmDNS.create and close both block.
     private val worker: ExecutorService = Executors.newSingleThreadExecutor { task ->
@@ -102,70 +102,81 @@ class JmdnsCastDiscovery : CastDiscovery {
         worker.execute { close() }
     }
 
-    private fun open() {
-        synchronized(lock) { if (!wanted) return }
-        try {
-            val instance: JmDNS = localPrivateAddress()?.let { JmDNS.create(it) } ?: JmDNS.create()
-            val serviceListener = object : ServiceListener {
-                override fun serviceAdded(event: ServiceEvent) {
-                    // The first sighting has no address or TXT yet; ask for them.
-                    instance.requestServiceInfo(event.type, event.name, true)
-                }
+    private fun makeListener(instance: JmDNS): ServiceListener {
+        return object : ServiceListener {
+            override fun serviceAdded(event: ServiceEvent) {
+                // The first sighting has no address or TXT yet; ask for them.
+                instance.requestServiceInfo(event.type, event.name, true)
+            }
 
-                override fun serviceRemoved(event: ServiceEvent) {
-                    synchronized(lock) {
-                        if (found.remove(event.name) != null) publish()
-                    }
-                }
-
-                override fun serviceResolved(event: ServiceEvent) {
-                    val info = event.info ?: return
-                    val txt: MutableMap<String, String> = HashMap()
-                    for (key in listOf("id", "fn", "md")) {
-                        info.getPropertyString(key)?.let { txt[key] = it }
-                    }
-                    val host: String? = info.inet4Addresses.firstOrNull()?.hostAddress
-                    val device: CastDevice = CastDeviceParser.parse(event.name, host, info.port, txt) ?: return
-                    synchronized(lock) {
-                        if (!wanted) return
-                        found[event.name] = device
-                        publish()
-                    }
+            override fun serviceRemoved(event: ServiceEvent) {
+                synchronized(lock) {
+                    if (found.remove(event.name) != null) publish()
                 }
             }
-            instance.addServiceListener(CastDeviceParser.SERVICE_TYPE, serviceListener)
-            synchronized(lock) {
-                jmdns = instance
-                listener = serviceListener
+
+            override fun serviceResolved(event: ServiceEvent) {
+                val info = event.info ?: return
+                val txt: MutableMap<String, String> = HashMap()
+                for (key in listOf("id", "fn", "md")) {
+                    info.getPropertyString(key)?.let { txt[key] = it }
+                }
+                val host: String? = info.inet4Addresses.firstOrNull()?.hostAddress
+                val device: CastDevice = CastDeviceParser.parse(event.name, host, info.port, txt) ?: return
+                synchronized(lock) {
+                    if (!wanted) return
+                    found[event.name] = device
+                    publish()
+                }
             }
-            // stop() may have run while JmDNS was starting.
-            val stillWanted: Boolean = synchronized(lock) { wanted }
-            if (!stillWanted) close()
-        } catch (_: Exception) {
-            // No network or no multicast: the picker simply shows nothing.
         }
     }
 
+    private fun open() {
+        synchronized(lock) { if (!wanted) return }
+        // One JmDNS per usable network adapter: a PC often has several (Wi-Fi, VM, virtual audio,
+        // VPN) and listening on only the wrong one finds nothing.
+        val addresses: List<InetAddress> = candidateAddresses()
+        val targets: List<InetAddress?> = if (addresses.isEmpty()) listOf<InetAddress?>(null) else addresses
+        for (address in targets) {
+            try {
+                val instance: JmDNS = if (address != null) JmDNS.create(address) else JmDNS.create()
+                val serviceListener: ServiceListener = makeListener(instance)
+                instance.addServiceListener(CastDeviceParser.SERVICE_TYPE, serviceListener)
+                synchronized(lock) {
+                    instances.add(instance)
+                    listeners.add(serviceListener)
+                }
+            } catch (_: Exception) {
+                // This adapter has no multicast: try the next one.
+            }
+        }
+        // stop() may have run while JmDNS was starting.
+        val stillWanted: Boolean = synchronized(lock) { wanted }
+        if (!stillWanted) close()
+    }
+
     private fun close() {
-        var instance: JmDNS? = null
-        var serviceListener: ServiceListener? = null
+        val toClose: MutableList<JmDNS> = ArrayList()
+        val toUnregister: MutableList<ServiceListener> = ArrayList()
         synchronized(lock) {
             if (wanted) return
-            instance = jmdns
-            serviceListener = listener
-            jmdns = null
-            listener = null
+            toClose.addAll(instances)
+            toUnregister.addAll(listeners)
+            instances.clear()
+            listeners.clear()
             found.clear()
             publish()
         }
-        try {
-            val mdns: JmDNS? = instance
-            val registered: ServiceListener? = serviceListener
-            if (mdns != null && registered != null) {
-                mdns.removeServiceListener(CastDeviceParser.SERVICE_TYPE, registered)
+        for (index in toClose.indices) {
+            try {
+                toClose[index].removeServiceListener(CastDeviceParser.SERVICE_TYPE, toUnregister[index])
+            } catch (_: Exception) {
             }
-            mdns?.close()
-        } catch (_: Exception) {
+            try {
+                toClose[index].close()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -174,20 +185,50 @@ class JmdnsCastDiscovery : CastDiscovery {
         state.value = found.values.sortedBy { it.name.lowercase() }
     }
 
-    /** The first up, non-loopback interface with a private IPv4 address, so JmDNS does not bind a VPN or VM adapter. */
-    private fun localPrivateAddress(): InetAddress? {
+    /**
+     * Private IPv4 addresses to listen on, at most four: first the adapter Windows would use to reach
+     * the internet (nearly always the Wi-Fi or Ethernet the Cast device is on), then every other
+     * up adapter that is not obviously virtual.
+     */
+    private fun candidateAddresses(): List<InetAddress> {
+        val result: MutableList<InetAddress> = ArrayList()
         try {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            for (nic in interfaces) {
-                if (!nic.isUp || nic.isLoopback || nic.isVirtual || !nic.supportsMulticast()) continue
-                for (address in nic.inetAddresses) {
-                    if (address is Inet4Address && CastDeviceParser.isPrivateIpv4(address.hostAddress.orEmpty())) {
-                        return address
+            java.net.DatagramSocket().use { socket ->
+                // A UDP connect sends nothing; it only makes the OS pick the outgoing adapter.
+                socket.connect(InetAddress.getByName("8.8.8.8"), 53)
+                val local: InetAddress? = socket.localAddress
+                if (local is Inet4Address && CastDeviceParser.isPrivateIpv4(local.hostAddress.orEmpty())) {
+                    result.add(local)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            if (interfaces != null) {
+                for (nic in interfaces) {
+                    if (!nic.isUp || nic.isLoopback || !nic.supportsMulticast()) continue
+                    val label: String = (nic.displayName.orEmpty() + " " + nic.name.orEmpty()).lowercase()
+                    if (VIRTUAL_MARKERS.any { label.contains(it) }) continue
+                    for (address in nic.inetAddresses) {
+                        if (address is Inet4Address &&
+                            CastDeviceParser.isPrivateIpv4(address.hostAddress.orEmpty()) &&
+                            result.none { it.hostAddress == address.hostAddress }
+                        ) {
+                            result.add(address)
+                        }
                     }
                 }
             }
         } catch (_: Exception) {
         }
-        return null
+        return if (result.size > 4) ArrayList(result.subList(0, 4)) else result
+    }
+
+    private companion object {
+        val VIRTUAL_MARKERS: List<String> = listOf(
+            "vethernet", "virtualbox", "vmware", "hyper-v", "wsl", "docker", "voicemeeter",
+            "vpn", "tap-", "tun", "tailscale", "zerotier", "bluetooth", "loopback",
+        )
     }
 }
