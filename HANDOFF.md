@@ -475,3 +475,8 @@ Push, read the compile log, try export then import twice and check the second sa
 **Did:** fixed the 3 errors from the first Windows build. `cast/CastChannel.kt`: `BufferOverflow` lives in `kotlinx.coroutines.channels`, not `.flow` (import fixed). `DesktopApp.kt` ~7225: the Account row passed `onOpenIntegrations` positionally; since P07 added `detail` before `onClick` it bound to `detail`; now `onClick = onOpenIntegrations`. Scanned every `SettingsRow` call: no other positional 4th argument.
 **Files:** `cast/CastChannel.kt`, `DesktopApp.kt`.
 **Exact next step:** push, send the next compile log (more errors may be hidden behind these, the compiler stops per module).
+
+## P22-fix2 Test compile error (NOT compiled)
+**Did:** main sources now compile (`:desktopApp:compileKotlin` passed, only warnings). `compileTestKotlin` failed: `src/test/.../cast/FakeCastChannel.kt` had the same wrong `BufferOverflow` import (`flow` instead of `channels`). Fixed; no other file has it.
+**Files:** `desktopApp/src/test/kotlin/com/music/muses/desktop/cast/FakeCastChannel.kt`, `HANDOFF.md`.
+**Exact next step:** push; send the next log (test failures, if any, come after this).
