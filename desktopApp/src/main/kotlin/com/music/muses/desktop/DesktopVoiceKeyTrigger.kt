@@ -78,10 +78,9 @@ internal object DesktopVoiceKeyTrigger {
         val now = System.nanoTime()
         when (event.type) {
             KeyEventType.KeyDown -> {
-                // A lost KeyUp (window lost focus while held) must not block the next press forever.
-                val stale = (now - lastEventNanos) / 1_000_000L > 1_200L
+                // P09: auto-repeat and lost key-ups are handled by the controller's own key state
+                // (DesktopVoiceController.onKeyDown), so every key-down is forwarded here.
                 lastEventNanos = now
-                if (down && !stale) return true // auto-repeat of a held key
                 down = true
                 val tap = DesktopVoiceSettings.triggerTap.value
                 controller.onKeyDown(if (tap) DesktopVoiceSettings.tapSeconds.value * 1000L else 0L)

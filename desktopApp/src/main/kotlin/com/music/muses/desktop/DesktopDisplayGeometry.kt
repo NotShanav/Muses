@@ -21,12 +21,13 @@ internal object DesktopDisplayGeometry {
     /** Below this width (a phone-sized window, or a portrait screen) the chrome sheds secondary controls. */
     const val NARROW_BREAKPOINT_DP = 520f
 
-    const val MIN_WIDTH_DP = 900.0
-    const val MIN_HEIGHT_DP = 600.0
+    // P10: the numbers live in DesktopWindowLimits; these names stay so existing callers keep compiling.
+    const val MIN_WIDTH_DP = DesktopWindowLimits.MIN_WIDTH_DP
+    const val MIN_HEIGHT_DP = DesktopWindowLimits.MIN_HEIGHT_DP
 
     /** What the window may shrink to when the screen is narrower than [MIN_WIDTH_DP], e.g. portrait. */
-    const val NARROW_MIN_WIDTH_DP = 360.0
-    const val NARROW_MIN_HEIGHT_DP = 480.0
+    const val NARROW_MIN_WIDTH_DP = DesktopWindowLimits.NARROW_MIN_WIDTH_DP
+    const val NARROW_MIN_HEIGHT_DP = DesktopWindowLimits.NARROW_MIN_HEIGHT_DP
 
     fun isCompact(widthDp: Float): Boolean = widthDp < COMPACT_BREAKPOINT_DP
 
@@ -40,11 +41,15 @@ internal object DesktopDisplayGeometry {
      * what let AWT and Compose disagree about the window's size after a rotation.
      */
     fun minimumSize(work: DisplayRect, scale: Double): DisplaySize {
-        val s = if (scale.isFinite() && scale > 0.0) scale else 1.0
+        val s = DesktopWindowLimits.safeScale(scale)
         val workWidthDp = work.width / s
-        val narrow = workWidthDp < MIN_WIDTH_DP
-        val wantedWidth = Math.round((if (narrow) NARROW_MIN_WIDTH_DP else MIN_WIDTH_DP) * s).toInt()
-        val wantedHeight = Math.round((if (narrow) NARROW_MIN_HEIGHT_DP else MIN_HEIGHT_DP) * s).toInt()
+        val narrow = workWidthDp < DesktopWindowLimits.MIN_WIDTH_DP
+        val wantedWidth = Math.round(
+            (if (narrow) DesktopWindowLimits.NARROW_MIN_WIDTH_DP else DesktopWindowLimits.MIN_WIDTH_DP) * s,
+        ).toInt()
+        val wantedHeight = Math.round(
+            (if (narrow) DesktopWindowLimits.NARROW_MIN_HEIGHT_DP else DesktopWindowLimits.MIN_HEIGHT_DP) * s,
+        ).toInt()
         return DisplaySize(
             wantedWidth.coerceAtMost(work.width).coerceAtLeast(1),
             wantedHeight.coerceAtMost(work.height).coerceAtLeast(1),

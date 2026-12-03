@@ -80,6 +80,11 @@ internal enum class DesktopSettingsCategory(
             DesktopSettingsSection.OUTPUT_PRECISION,
         ),
     ),
+    // VOICE P04 hook: voice commands have their own category, right after Sound.
+    VOICE(
+        "settings_cat_voice", "Voice commands",
+        listOf(DesktopSettingsSection.VOICE),
+    ),
     LIBRARY(
         "settings_cat_library", "Library and sources",
         listOf(
@@ -97,9 +102,19 @@ internal enum class DesktopSettingsCategory(
         "settings_cat_system", "System",
         listOf(DesktopSettingsSection.LANGUAGE, DesktopSettingsSection.MISCELLANEOUS),
     ),
+    // EXPERIMENTAL P05 hook: features that work but are still being tuned (moved out of Advanced).
+    EXPERIMENTAL(
+        "settings_cat_experimental", "Experimental",
+        listOf(DesktopSettingsSection.EXPERIMENTAL),
+    ),
     ADVANCED(
         "settings_cat_advanced", "Advanced and diagnostics",
-        listOf(DesktopSettingsSection.ADVANCED, DesktopSettingsSection.DIAGNOSTICS),
+        listOf(DesktopSettingsSection.ADVANCED),
+    ),
+    // ABOUT P03 hook: version, credits and licences, and the Memory report (DIAGNOSTICS moved here).
+    ABOUT(
+        "settings_cat_about", "About",
+        listOf(DesktopSettingsSection.CREDITS, DesktopSettingsSection.DIAGNOSTICS),
     );
 
     fun title(): String = DesktopStrings[titleKey, defaultTitle]
@@ -114,6 +129,9 @@ internal enum class DesktopSettingsCategory(
             APPEARANCE -> MusesIcons.GridView
             SYSTEM -> MusesIcons.Performance
             ADVANCED -> MusesIcons.FrameRate
+            ABOUT -> MusesIcons.Heart
+            VOICE -> MusesIcons.Lyrics
+            EXPERIMENTAL -> MusesIcons.Performance
         }
 }
 

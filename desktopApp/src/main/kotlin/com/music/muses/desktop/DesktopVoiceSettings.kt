@@ -116,7 +116,7 @@ internal sealed interface VoiceInstallState {
     object Idle : VoiceInstallState
     data class Running(val progress: Float) : VoiceInstallState
     object Done : VoiceInstallState
-    data class Failed(val code: String) : VoiceInstallState
+    data class Failed(val code: String, val detail: String? = null) : VoiceInstallState
 }
 
 /**
@@ -187,7 +187,7 @@ internal object DesktopVoiceInstall {
                     _program.value = if (error is CancellationException) {
                         VoiceInstallState.Idle
                     } else {
-                        VoiceInstallState.Failed(VoiceSettingsLogic.codeOf(error))
+                        VoiceInstallState.Failed(VoiceSettingsLogic.codeOf(error), VoiceSettingsLogic.detailOf(error)) // P08 hook
                     }
                 }
             } catch (e: CancellationException) {
@@ -306,6 +306,12 @@ internal object VoiceSettingsLogic {
 
     /** The error code carried by a failed [Result], or a generic one. */
     fun codeOf(error: Throwable?): String = (error as? VoiceException)?.code ?: "download_failed"
+
+    /** The detail a [VoiceException] carries beyond its code (for the program download: the addresses tried), or null. */
+    fun detailOf(error: Throwable?): String? {
+        val e = error as? VoiceException ?: return null
+        return e.message?.takeIf { it.isNotBlank() && it != e.code }
+    }
 
     /** The error code of a failed microphone test (recorder or recognizer), or a generic one. */
     fun testCodeOf(error: Throwable?): String = (error as? VoiceException)?.code ?: VoiceErrors.RECORD_FAILED

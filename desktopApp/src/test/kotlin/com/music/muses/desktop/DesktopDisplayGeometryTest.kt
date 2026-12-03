@@ -26,26 +26,35 @@ class DesktopDisplayGeometryTest {
     }
 
     @Test
-    fun portraitScreenGetsThePortraitMinimum() {
-        // 1080 x 1920 at 150% is 720 x 1280 dp: narrower than the old fixed 900dp minimum.
+    fun portraitScreenGetsTheWindowMinimum() {
+        // P10: 1080 x 1920 at 150% is 720 x 1280 dp, wide enough for the 420 x 320 dp minimum.
         val min = DesktopDisplayGeometry.minimumSize(work(1080, 1860), 1.5)
-        assertEquals(540, min.width) // 360dp
+        assertEquals(630, min.width) // 420dp
+        assertEquals(480, min.height) // 320dp
+    }
+
+    @Test
+    fun aScreenNarrowerThanTheMinimumGetsThePortraitMinimum() {
+        // 540 x 960 px at 150% is 360 x 640 dp: narrower than the 420dp minimum.
+        val min = DesktopDisplayGeometry.minimumSize(work(540, 960), 1.5)
+        assertEquals(540, min.width) // 360dp, the whole width
         assertEquals(720, min.height) // 480dp
     }
 
     @Test
-    fun landscapeScreenKeepsTheDesktopMinimum() {
+    fun landscapeScreenGetsTheDesktopMinimum() {
+        // P10: was 900 x 600; now 420 x 320 so that half and quarter snaps fit.
         val min = DesktopDisplayGeometry.minimumSize(work(1920, 1040), 1.0)
-        assertEquals(900, min.width)
-        assertEquals(600, min.height)
+        assertEquals(420, min.width)
+        assertEquals(320, min.height)
     }
 
     @Test
-    fun a200PercentLandscapeScreenIsClampedToItsHeight() {
-        // 1920 x 1080 at 200% is 960 x 540 dp: the 600dp height minimum would not fit.
+    fun a200PercentLandscapeScreenStaysInsideItsWorkArea() {
+        // 1920 x 1080 at 200% is 960 x 540 dp: the minimum is 840 x 640 px and fits.
         val min = DesktopDisplayGeometry.minimumSize(work(1920, 1040), 2.0)
-        assertEquals(1800, min.width)
-        assertEquals(1040, min.height)
+        assertEquals(840, min.width)
+        assertEquals(640, min.height)
     }
 
     @Test

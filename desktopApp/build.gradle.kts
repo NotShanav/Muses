@@ -59,7 +59,7 @@ private fun localProperty(name: String): String = rootProject.file("local.proper
 val desktopModuleIndexUrl = localProperty("MODULE_INDEX_URL")
 
 // Last.fm signs every request with these, so signing in from inside the app
-// needs them at hand. Supplied locally and never committed, as on Android.
+// needs them at hand. Supplied locally and never committed.
 val listenTogetherServer = localProperty("LISTEN_TOGETHER_SERVER")
 val lastfmApiKey = localProperty("LASTFM_API_KEY")
 val lastfmSecret = localProperty("LASTFM_SECRET")
@@ -78,17 +78,17 @@ dependencies {
 
     implementation(project(":shared"))
     implementation(project(":sharedUi"))
-    // BotGuard, for the PoTokens YouTube's web clients need: the phone runs it in an Android
-    // WebView, the desktop in JavaFX's (WebKit). Per-platform jars carry the natives.
+    // BotGuard, for the PoTokens YouTube's web clients need: it runs in JavaFX's WebView
+    // (WebKit). Per-platform jars carry the natives.
     val javafxClassifier = if (targetOs == "windows") "win" else "linux"
     listOf("base", "graphics", "controls", "media", "web").forEach { module ->
         implementation("org.openjfx:javafx-$module:21.0.10:$javafxClassifier")
     }
 
-    // The shared player loads artwork through Coil, as the phone does.
+    // The shared player loads artwork through Coil.
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
 
-    // Automix runs the same two models the Android build does.
+    // Automix runs two ONNX models.
     implementation("com.microsoft.onnxruntime:onnxruntime:1.29.0")
 
     // Decoding, resampling and demuxing for the audio engine.
@@ -97,7 +97,7 @@ dependencies {
     implementation("org.bytedeco:ffmpeg:$ffmpegVersion")
     implementation("org.bytedeco:ffmpeg:$ffmpegVersion:$nativeClassifier")
 
-    // The same backdrop blur the Android build uses for its floating bars.
+    // Backdrop blur for the floating bars.
     // On Windows, 1.7.2 keeps this Compose Desktop 1.10.3 app on the matching UI/text/animation
     // runtime. Preserve Linux's existing dependency graph exactly as it was.
     val desktopHazeVersion = if (targetOs == "windows") "1.7.2" else "1.7.3"
@@ -122,6 +122,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
     implementation("org.slf4j:slf4j-nop:2.0.16")
 
+    // Cast: finds Chromecast and Google Home devices (_googlecast._tcp) over mDNS. See docs/CAST_DESIGN.md.
+    implementation("org.jmdns:jmdns:3.5.9")
+
     // Browsers keep their cookies in SQLite, and importing a session from one is how this app signs
     // in — see DesktopBrowserCookies.
     implementation("org.xerial:sqlite-jdbc:3.47.1.0")
@@ -133,10 +136,10 @@ dependencies {
     implementation("com.github.hypfvieh:dbus-java-core:5.2.0")
     implementation("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0")
 
-    // Same URL deobfuscation helper used by Android's StreamResolver.
+    // URL deobfuscation helper for the stream resolver.
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
 
-    // JVM equivalent of Android's QuickJS module host.
+    // JavaScript module host.
     implementation("org.graalvm.polyglot:polyglot:24.1.2")
     implementation("org.graalvm.polyglot:js:24.1.2")
     implementation("org.graalvm.js:js-language:24.1.2")
@@ -156,7 +159,7 @@ java {
     }
 }
 
-/** Builds the Automix analyser from the same C++ the Android app compiles. */
+/** Builds the Automix analyser from the C++ under `app/src/main/cpp` (see HANDOFF P22: keep that folder). */
 // Per target, because both write the library under the same name and a Windows cross-build
 // otherwise left a `.dll` where the next Linux run looked for its `.so`.
 val analysisNativeDir = layout.buildDirectory.dir("native/$targetOs")
@@ -360,7 +363,7 @@ tasks.named<ProcessResources>("processResources") {
         include("*.dll")
         into("native")
     }
-    // The Automix models, taken from the Android module rather than copied into this one.
+    // The Automix models, taken from `app/src/main/assets` (see HANDOFF P22: keep these two files).
     from(rootProject.file("app/src/main/assets")) {
         include("*.onnx")
         into("models")
@@ -526,6 +529,10 @@ compose.desktop {
             description = if (targetOs == "windows") "Muses" else "Aesthetic YouTube Music client"
             vendor = "Muses"
             copyright = "Copyright © 2026 Muses contributors"
+
+            // VOICE P08: everything under runtime/<os>-<arch>/ (windows-x64, linux-x64) ships inside the
+            // installer; the voice recognizer is found at run time under compose.application.resources.dir.
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("runtime"))
 
             modules(
                 "java.base",

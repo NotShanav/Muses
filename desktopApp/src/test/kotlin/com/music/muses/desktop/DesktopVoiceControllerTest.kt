@@ -117,7 +117,9 @@ class DesktopVoiceControllerTest {
     @Test
     fun microphoneMessageCarriesThePrivacyHint() {
         assertTrue(VoiceMessages.forCode(VoiceErrors.NO_MICROPHONE).contains("Privacy > Microphone"))
-        assertTrue(VoiceMessages.forCode(VoiceErrors.MIC_SILENT).contains("Privacy > Microphone"))
+        // P09: only a line that could not be opened gets the privacy hint.
+        assertFalse(VoiceMessages.forCode(VoiceErrors.MIC_SILENT).contains("Privacy > Microphone"))
+        assertFalse(VoiceMessages.forCode(VoiceErrors.TOO_SHORT).contains("Privacy > Microphone"))
         assertFalse(VoiceMessages.forCode("anything_else").isBlank())
     }
 

@@ -97,9 +97,12 @@ internal object VoiceMessages {
     fun forCode(code: String): String = when (code) {
         VoiceErrors.PROGRAM_MISSING -> "Voice isn't set up: the recognizer program is missing (Settings > Experimental)"
         VoiceErrors.MODEL_MISSING -> "Voice isn't set up: the speech model is missing (Settings > Experimental)"
-        VoiceErrors.NO_MICROPHONE, VoiceErrors.MIC_SILENT ->
-            "No sound from the microphone. Allow desktop apps to use your microphone in Windows Settings > Privacy > Microphone"
-        VoiceErrors.TOO_SHORT, VoiceErrors.NO_AUDIO -> "Hold the keys while you speak"
+        // P09: only a line that could not be opened gets the Windows privacy hint.
+        VoiceErrors.NO_MICROPHONE ->
+            "Microphone not available. Allow desktop apps to use your microphone in Windows Settings > Privacy > Microphone"
+        VoiceErrors.MIC_SILENT -> "No sound heard. Check that the right microphone is selected and not muted"
+        VoiceErrors.TOO_SHORT -> "Too short. Start speaking right after the beep"
+        VoiceErrors.NO_AUDIO -> "Hold the keys while you speak"
         VoiceErrors.LOW_MEMORY -> "Not enough free memory for voice (about 1.8 GB needed)"
         VoiceErrors.TIMEOUT -> "That took too long"
         else -> "Couldn't recognise that"
@@ -280,6 +283,8 @@ internal class DesktopVoiceController(
     private val escPollMillis: Long = ESC_POLL_MILLIS,
     // VOICE FIX X2 hook: transient follow-up context is owned and cleared by this controller.
     private val session: VoiceSession = VoiceSession(),
+    // VOICE P09 hook: injectable clock (nanoTime) so tap timing is testable.
+    private val clockNanos: () -> Long = { System.nanoTime() },
 ) {
 
     private class Outcome(
@@ -325,11 +330,17 @@ internal class DesktopVoiceController(
     @Volatile
     private var listenStartNanos = 0L
 
+    /** P09: true between a key-down and its key-up. Repeated key-downs while true are auto-repeat. */
+    private var keyDown = false
+
+    /** P09: time of the last key event (key-down or key-up), from [clockNanos]. */
+    private var lastKeyNanos = 0L
+
     private fun shouldStopRecording(): Boolean {
         if (cancelled || !held) return true
         val window = tapWindowMillis
         val from = listenStartNanos
-        return window > 0L && from != 0L && (System.nanoTime() - from) / 1_000_000L >= window
+        return window > 0L && from != 0L && (clockNanos() - from) / 1_000_000L >= window
     }
 
     // ── Hotkey wiring ────────────────────────────────────────────────────────────────────────────
@@ -392,11 +403,25 @@ internal class DesktopVoiceController(
         if (!config.enabled()) return
         var pickFirst = false
         synchronized(lock) {
+            // P09: the OS repeats key-down while a key is held. A key-down with no key-up since the last
+            // one is a repeat, not a new tap. If the key-up was lost (focus moved to another window) the
+            // last event gets old and the next key-down counts again.
+            val now = clockNanos()
+            val repeat = keyDown && (now - lastKeyNanos) / 1_000_000L < KEY_STALE_MILLIS
+            keyDown = true
+            lastKeyNanos = now
+            if (repeat) return
             if (_state.value is DesktopVoiceState.Done && pendingChoices.isNotEmpty()) {
                 pickFirst = true
             } else if (busy) {
-                // Single-flight. In tap mode a second tap while listening ends the recording early.
-                if (tapMillis > 0L && tapWindowMillis > 0L && _state.value is DesktopVoiceState.Listening) held = false
+                // Single-flight. In tap mode a second real tap while listening ends the recording early,
+                // but not within SECOND_TAP_MIN_MILLIS of the start (a bounce would leave a clip too short to use).
+                val from = listenStartNanos
+                if (tapMillis > 0L && tapWindowMillis > 0L && _state.value is DesktopVoiceState.Listening &&
+                    from != 0L && (now - from) / 1_000_000L >= SECOND_TAP_MIN_MILLIS
+                ) {
+                    held = false
+                }
                 return
             } else {
                 busy = true
@@ -422,6 +447,10 @@ internal class DesktopVoiceController(
 
     /** Hotkey up. Any thread. */
     fun onReleased() {
+        synchronized(lock) {
+            keyDown = false
+            lastKeyNanos = clockNanos()
+        }
         if (tapWindowMillis > 0L) return // tap mode ends by timeframe or a second tap, not by release
         held = false
     }
@@ -497,7 +526,7 @@ internal class DesktopVoiceController(
                     // arrive together); the recorder drops everything captured up to here.
                     runCatching { tick() }
                     if (!cancelled && busy) {
-                        listenStartNanos = System.nanoTime()
+                        listenStartNanos = clockNanos()
                         _state.value = DesktopVoiceState.Listening
                     }
                 },
@@ -824,6 +853,12 @@ internal class DesktopVoiceController(
 
     companion object {
         const val MAX_RECORD_MILLIS = 12_000
+
+        /** P09: a key-down this long after the last key event, with no key-up between, counts as a new press. */
+        const val KEY_STALE_MILLIS = 2_500L
+
+        /** P09: a second tap sooner than this after "Listening" is ignored. */
+        const val SECOND_TAP_MIN_MILLIS = 400L
         const val DONE_MILLIS = 2_500L
         const val CHOICE_MILLIS = 8_000L
         const val ERROR_MILLIS = 3_000L

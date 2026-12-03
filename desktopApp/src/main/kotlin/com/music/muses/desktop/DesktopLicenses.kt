@@ -27,7 +27,7 @@ internal object DesktopLicenses {
                     "Your music, your way.",
                 ),
                 DesktopLicense(
-                    "Muses",
+                    "BitChord",
                     "GPL-3.0-or-later",
                     "https://www.gnu.org/licenses/gpl-3.0.html",
                     "Muses is a modified version of this program; its copyright notices are kept in the source.",

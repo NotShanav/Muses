@@ -1,0 +1,87 @@
+name: Desktop Fast
+
+# A quick gate: compile the desktop code, then run the desktop tests. No installer, no Windows,
+# so a mistake shows up in minutes. The compile log is also printed as a short summary so it can
+# be pasted to an AI.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-fast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    name: Compile and test (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Write local.properties
+        run: |
+          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
+          echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
+
+      - run: chmod +x gradlew
+
+      - name: Compile
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :sharedUi:compileKotlinJvm :desktopApp:compileKotlin --console=plain 2>&1 | tee compile.log
+
+      - name: Tests
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :shared:jvmTest :desktopApp:test --console=plain 2>&1 | tee test.log
+
+      - name: Summary of compile errors
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Compile errors (first 30 lines that start with \`e: \`)"
+            echo
+            if [ -f compile.log ] && grep -q '^e: ' compile.log; then
+              echo '```'
+              grep '^e: ' compile.log | head -30
+              echo '```'
+            elif [ -f compile.log ]; then
+              echo "No lines starting with \`e: \` in compile.log."
+            else
+              echo "compile.log was not written."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-fast-logs
+          path: |
+            compile.log
+            test.log
+          if-no-files-found: ignore
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-fast-test-reports
+          path: |
+            desktopApp/build/reports/tests/
+            shared/build/reports/tests/
+          if-no-files-found: ignore

@@ -223,6 +223,9 @@ internal object VoiceRecorderMath {
     fun maxBytes(maxMillis: Int, sampleRate: Int = VoiceAudio.SAMPLE_RATE): Int =
         (sampleRate.toLong() * 2L * maxMillis / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
+    /** P09: a captured clip shorter than this (before trimming) is reported as too short. */
+    const val MIN_CLIP_MILLIS = 300L
+
     /** Shortest clip worth sending to the recognizer. */
     const val MIN_SPEECH_MILLIS = 250L
 
@@ -268,6 +271,10 @@ internal class DesktopVoiceRecorder(
             }
             val native = VoiceAudio.bytesToShorts(bytes.toByteArray())
             val raw = VoiceAudio.resampleTo16k(native, sampleRate)
+            // P09: judge length first. A clip cut short is "too short", never "the microphone is silent".
+            if (VoiceAudio.millis(raw.size) < VoiceRecorderMath.MIN_CLIP_MILLIS) {
+                return@withContext Result.failure(VoiceException(VoiceErrors.TOO_SHORT))
+            }
             if (VoiceAudio.peak(raw) < VoiceRecorderMath.SILENT_PEAK) {
                 return@withContext Result.failure(VoiceException(VoiceErrors.MIC_SILENT))
             }

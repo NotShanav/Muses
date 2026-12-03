@@ -91,6 +91,7 @@ object DesktopListeningStats {
 
     fun record(song: Song, playedMs: Long, countsAsPlay: Boolean) {
         if (song.videoId.isBlank() || (playedMs <= 0L && !countsAsPlay)) return
+        DesktopPlayLog.note(song, playedMs, countsAsPlay) // P16: per-play history
         val at = Instant.now().atZone(ZoneId.systemDefault())
         synchronized(lock) {
             val buckets = read().associateByTo(LinkedHashMap(), Bucket::month)
@@ -112,6 +113,98 @@ object DesktopListeningStats {
 
     fun summary(period: DesktopReplayPeriod = DesktopReplayPeriod.ALL_TIME): DesktopReplaySummary =
         synchronized(lock) { summarise(read(), period, LocalDate.now()) }
+
+    /**
+     * Export hook (P13): a read-only copy of every month, oldest first. The buckets are decoded
+     * fresh from the store on each call, so nothing here is shared with the live data.
+     */
+    internal fun snapshotMonths(): List<Bucket> =
+        synchronized(lock) { read().sortedBy(Bucket::month) }
+
+    /**
+     * Import hook (P14): folds [incoming] months into the store with [mergeBuckets] and writes the
+     * result once. Returns how many months changed; when none did, nothing is written, so importing
+     * the same file again touches nothing.
+     */
+    internal fun importMonths(incoming: List<Bucket>): Int = synchronized(lock) {
+        if (incoming.isEmpty()) return@synchronized 0
+        val outcome: Pair<List<Bucket>, Int> = mergeBuckets(read(), incoming)
+        if (outcome.second > 0) write(outcome.first)
+        outcome.second
+    }
+
+    /**
+     * The merge rule, apart from the store. Per month and videoId the larger `listenedMs` and the
+     * larger `plays` win; hours and days take the larger value per slot; months only one side has
+     * are kept. Nothing is ever removed or lowered, and merging the same months twice gives the
+     * same result as merging them once. Returns the merged months and how many of them changed.
+     */
+    internal fun mergeBuckets(existing: List<Bucket>, incoming: List<Bucket>): Pair<List<Bucket>, Int> {
+        val merged: LinkedHashMap<String, Bucket> = LinkedHashMap()
+        for (bucket in existing) merged[bucket.month] = copyOfBucket(bucket)
+        var changed = 0
+        for (add in incoming) {
+            val target: Bucket? = merged[add.month]
+            if (target == null) {
+                val hasContent: Boolean = add.tracks.isNotEmpty() ||
+                    add.hours.any { it > 0L } || add.days.values.any { it > 0L }
+                if (hasContent) {
+                    merged[add.month] = copyOfBucket(add)
+                    changed++
+                }
+                continue
+            }
+            var touched = false
+            for ((id, entry) in add.tracks) {
+                val have: DesktopReplayEntry? = target.tracks[id]
+                if (have == null) {
+                    target.tracks[id] = entry
+                    touched = true
+                } else {
+                    val next = DesktopReplayEntry(
+                        song = keepLocalSong(have.song, entry.song),
+                        listenedMs = maxOf(have.listenedMs, entry.listenedMs),
+                        plays = maxOf(have.plays, entry.plays),
+                    )
+                    if (next != have) {
+                        target.tracks[id] = next
+                        touched = true
+                    }
+                }
+            }
+            for (hour in 0 until 24) {
+                if (add.hours[hour] > target.hours[hour]) {
+                    target.hours[hour] = add.hours[hour]
+                    touched = true
+                }
+            }
+            for ((day, ms) in add.days) {
+                if (ms > (target.days[day] ?: 0L)) {
+                    target.days[day] = ms
+                    touched = true
+                }
+            }
+            if (touched) changed++
+        }
+        return merged.values.toList() to changed
+    }
+
+    private fun copyOfBucket(bucket: Bucket): Bucket = Bucket(
+        month = bucket.month,
+        tracks = LinkedHashMap(bucket.tracks),
+        hours = bucket.hours.copyOf(),
+        days = LinkedHashMap(bucket.days),
+    )
+
+    /** What is already stored wins; the import only fills what is blank. */
+    private fun keepLocalSong(local: Song, imported: Song): Song = local.copy(
+        title = local.title.ifBlank { imported.title },
+        artist = local.artist.ifBlank { imported.artist },
+        thumbnailUrl = local.thumbnailUrl?.takeIf { it.isNotBlank() } ?: imported.thumbnailUrl,
+        durationText = local.durationText?.takeIf { it.isNotBlank() } ?: imported.durationText,
+        albumName = local.albumName?.takeIf { it.isNotBlank() } ?: imported.albumName,
+        albumId = local.albumId ?: imported.albumId,
+    )
 
     /** Everything recorded, thrown away. */
     fun clear() = synchronized(lock) {

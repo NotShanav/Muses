@@ -13,12 +13,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /*
- * WEB1: the "Muses Web (experimental)" rows of Settings > Advanced > Experimental. Same row pattern
+ * WEB1: the "Muses Web" rows of Settings > Experimental. Same row pattern
  * as the voice and earbuds rows: the caller supplies the search filter and the toggle row.
  * The port is a stepper (not a text field) on purpose: no keyboard focus handling to get wrong.
  */
@@ -26,6 +29,8 @@ import androidx.compose.ui.unit.dp
 internal fun DesktopWebSettingsRows(
     rowVisible: @Composable (title: String, subtitle: String) -> Boolean,
     toggle: @Composable (title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) -> Unit,
+    navigation: @Composable (title: String, subtitle: String, onClick: () -> Unit) -> Unit,
+    searching: Boolean,
 ) {
     val enabled by DesktopWebSettings.enabled.collectAsState()
 
@@ -59,36 +64,44 @@ internal fun DesktopWebSettingsRows(
         }
     }
 
-    if (rowVisible("Muses Web port", "The port the web page listens on")) {
-        WebInfoBlock(
-            "Port",
-            "Muses tries the next 20 ports when this one is busy. Allowed range ${DesktopWebSettingsLogic.MIN_PORT} to ${DesktopWebSettingsLogic.MAX_PORT}.",
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { DesktopWebSettings.setPort(port - 1) }) { Text("-") }
-                Text(port.toString(), style = MaterialTheme.typography.bodyLarge)
-                OutlinedButton(onClick = { DesktopWebSettings.setPort(port + 1) }) { Text("+") }
-                OutlinedButton(onClick = { DesktopWebSettings.setPort(DesktopWebSettingsLogic.DEFAULT_PORT) }) { Text("Reset") }
+    // P05: port, other devices and pairing code sit in one collapsed "Network" row; a search opens it.
+    var networkOpen: Boolean by remember { mutableStateOf(false) }
+    navigation(
+        "Network",
+        if (networkOpen) "Tap to collapse" else "Port, other devices on my network and pairing code. Tap to expand",
+    ) { networkOpen = !networkOpen }
+    if (networkOpen || searching) {
+        if (rowVisible("Muses Web port", "The port the web page listens on")) {
+            WebInfoBlock(
+                "Port",
+                "Muses tries the next 20 ports when this one is busy. Allowed range ${DesktopWebSettingsLogic.MIN_PORT} to ${DesktopWebSettingsLogic.MAX_PORT}.",
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { DesktopWebSettings.setPort(port - 1) }) { Text("-") }
+                    Text(port.toString(), style = MaterialTheme.typography.bodyLarge)
+                    OutlinedButton(onClick = { DesktopWebSettings.setPort(port + 1) }) { Text("+") }
+                    OutlinedButton(onClick = { DesktopWebSettings.setPort(DesktopWebSettingsLogic.DEFAULT_PORT) }) { Text("Reset") }
+                }
             }
         }
-    }
 
-    toggle(
-        "Allow other devices on my network",
-        "Lets a phone or tablet on your Wi-Fi open the page after entering the pairing code. " +
-            "Only turn this on on a network you trust. The microphone does not work over plain http on another device.",
-        lan,
-        DesktopWebSettings::setLan,
-    )
+        toggle(
+            "Allow other devices on my network",
+            "Lets a phone or tablet on your Wi-Fi open the page after entering the pairing code. " +
+                "Only turn this on on a network you trust. The microphone does not work over plain http on another device.",
+            lan,
+            DesktopWebSettings::setLan,
+        )
 
-    if (lan && rowVisible("Muses Web pairing code", "Six digit code to enter once in the browser")) {
-        WebInfoBlock(
-            "Pairing code",
-            "Enter this code on the other device the first time you open the page. It changes every time the app starts.",
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(code, style = MaterialTheme.typography.headlineSmall)
-                OutlinedButton(onClick = { DesktopWebRuntime.newPairingCode() }) { Text("New code") }
+        if (lan && rowVisible("Muses Web pairing code", "Six digit code to enter once in the browser")) {
+            WebInfoBlock(
+                "Pairing code",
+                "Enter this code on the other device the first time you open the page. It changes every time the app starts.",
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(code, style = MaterialTheme.typography.headlineSmall)
+                    OutlinedButton(onClick = { DesktopWebRuntime.newPairingCode() }) { Text("New code") }
+                }
             }
         }
     }

@@ -1,0 +1,7 @@
+sherpa-onnx-offline.exe
+
+This program is sherpa-onnx (speech recognition) by the k2-fsa authors, licensed under the Apache License 2.0.
+Source and licence: https://github.com/k2-fsa/sherpa-onnx
+It is included here unmodified and is run by Muses voice commands as a separate program.
+The exact release it was built from is not recorded in this folder. It is a statically linked build and may
+contain third-party components under their own licences; see the project repository.

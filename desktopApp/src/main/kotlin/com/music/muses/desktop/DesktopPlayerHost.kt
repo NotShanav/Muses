@@ -122,6 +122,12 @@ internal object DesktopPlayerHost : PlayerHost {
         DesktopAudioDevices.select(device)
     }
 
+    // CAST P21 hook: the output drawer's Cast row (hidden while the switch is off) and its picker.
+    override val castState: StateFlow<com.music.muses.ui.player.CastUi> get() = com.music.muses.desktop.cast.DesktopCastHub.castUi
+
+    @Composable
+    override fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) = com.music.muses.desktop.cast.CastPickerDialog(onDismiss)
+
     /** The engine's output stage, kept current by the window. */
     val pipeline = MutableStateFlow(DesktopAudioPipeline())
 

@@ -53,9 +53,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
- * Voice commands, part V4: the "Experimental" block of Settings.
+ * Voice commands, part V4: the "Voice commands" category of Settings (P04: it was the Experimental block).
  *
- * Called from the Advanced category (`// VOICE V4 hook` in DesktopApp.kt) with the page's own
+ * Called from the Voice category (`// VOICE V4 hook` in DesktopApp.kt) with the page's own
  * toggle and row-visibility helpers, the same way the memory report rows are. Everything the page
  * shows about a test (what was heard) lives in `remember` state and is gone when the page is left.
  */
@@ -98,16 +98,21 @@ internal fun voiceVkFromComposeKey(key: Key): Int? = VOICE_KEY_CODES[key]
 internal fun DesktopVoiceSettingsRows(
     rowVisible: @Composable (title: String, subtitle: String) -> Boolean,
     toggle: @Composable (title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) -> Unit,
+    navigation: @Composable (title: String, subtitle: String, onClick: () -> Unit) -> Unit,
+    searching: Boolean,
 ) {
     val enabled by DesktopVoiceSettings.enabled.collectAsState()
 
     toggle(
-        "Voice commands (experimental)",
+        "Voice commands",
         "Hold a key combination anywhere, say \"play bad guy by billie eilish\", let go. Off by default. " +
             "Nothing is loaded, recorded or downloaded until you turn this on.",
         enabled,
         DesktopVoiceSettings::setEnabled,
     )
+
+    // P04: while voice is off the switch is the only row.
+    if (!enabled) return
 
     if (rowVisible(
             "Privacy of voice commands",
@@ -123,10 +128,17 @@ internal fun DesktopVoiceSettingsRows(
         )
     }
 
-    if (!enabled) return
+    // P04: model location and the recognizer program sit in a collapsed "Setup" row; a search opens it.
+    var setupOpen: Boolean by remember { mutableStateOf(false) }
+    navigation(
+        "Setup",
+        if (setupOpen) "Tap to collapse" else "Voice model and recognizer program. Tap to expand",
+    ) { setupOpen = !setupOpen }
+    if (setupOpen || searching) {
+        VoiceModelBlock(rowVisible)
+        VoiceProgramBlock(rowVisible)
+    }
 
-    VoiceModelBlock(rowVisible)
-    VoiceProgramBlock(rowVisible)
     VoiceHotkeyBlock(rowVisible)
     if (rowVisible("Single-key trigger", "One key starts voice while Muses is focused: hold to speak, or tap once and speak within a time limit.")) VoiceKeyTriggerBlock()
 
@@ -318,6 +330,20 @@ private fun VoiceProgramBlock(rowVisible: @Composable (String, String) -> Boolea
         value = withContext(Dispatchers.IO) { runCatching { DesktopVoiceSidecar.findExisting(chosen = chosen) }.getOrNull() }
     }
 
+    // P08 hook: one chooser, used by the normal row and by the failure message.
+    val chooseProgram: () -> Unit = {
+        val file = voiceChooseFile(directory = false, title = "Choose sherpa-onnx-offline")
+        if (file != null) {
+            val name = file.fileName?.toString().orEmpty()
+            if (VoiceSettingsLogic.looksLikeProgramName(name)) {
+                DesktopVoiceSettings.setSidecarExe(file.toString())
+                message = null
+            } else {
+                message = "That file is not called ${DesktopVoiceSidecarSpec.EXE_NAME}."
+            }
+        }
+    }
+
     VoiceBlock("Recognizer program", VoiceSettingsLogic.programStatusText(exe)) {
         val running = install as? VoiceInstallState.Running
         if (running != null) {
@@ -336,7 +362,14 @@ private fun VoiceProgramBlock(rowVisible: @Composable (String, String) -> Boolea
             TextButton(onClick = DesktopVoiceInstall::cancelProgram) { Text("Cancel") }
         } else {
             (install as? VoiceInstallState.Failed)?.let {
-                VoiceNote(VoiceSettingsLogic.downloadErrorText(it.code))
+                // P08: say what failed (every address and its status), where to get the program, and offer both next steps.
+                VoiceNote(VoiceProgramFailure.text(it.code, it.detail))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { DesktopExternalLinks.open(DesktopVoiceSidecarSpec.RELEASES_PAGE) }) {
+                        Text("Open releases page")
+                    }
+                    OutlinedButton(onClick = chooseProgram) { Text("Choose the program yourself...") }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -354,22 +387,12 @@ private fun VoiceProgramBlock(rowVisible: @Composable (String, String) -> Boolea
                         }
                     },
                 ) { Text(if (finding) "Searching..." else "Find") }
-                OutlinedButton(
-                    onClick = {
-                        val file = voiceChooseFile(directory = false, title = "Choose sherpa-onnx-offline")
-                        if (file != null) {
-                            val name = file.fileName?.toString().orEmpty()
-                            if (VoiceSettingsLogic.looksLikeProgramName(name)) {
-                                DesktopVoiceSettings.setSidecarExe(file.toString())
-                                message = null
-                            } else {
-                                message = "That file is not called ${DesktopVoiceSidecarSpec.EXE_NAME}."
-                            }
-                        }
-                    },
-                ) { Text("Choose file...") }
+                OutlinedButton(onClick = chooseProgram) { Text("Choose file...") }
                 // VOICE V5 hook: keep the upstream release visible even when the download asset is verified.
-                OutlinedButton(onClick = DesktopVoiceInstall::downloadProgram) { Text("Download") }
+                // P08: the program ships in the installer; the download is offered only when none is found.
+                if (exe == null) {
+                    OutlinedButton(onClick = DesktopVoiceInstall::downloadProgram) { Text("Download") }
+                }
                 TextButton(onClick = { DesktopExternalLinks.open(DesktopVoiceSidecarSpec.RELEASES_PAGE) }) {
                     Text("Sherpa-ONNX ${DesktopVoiceSidecarSpec.VERSION} release notes")
                 }

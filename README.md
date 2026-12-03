@@ -75,7 +75,7 @@
 
 <h1><a id="download"></a>Download</h1>
 
-Muses is built from source. For the Windows and Linux desktop app, see [DESKTOP.md](DESKTOP.md).
+Muses is a Windows and Linux desktop app only. It is built from source; see [DESKTOP.md](DESKTOP.md).
 
 </div>
 

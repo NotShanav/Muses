@@ -316,7 +316,8 @@ internal object DesktopEdgePanel {
     /** Sets the window's bounds and tells Compose's state the same size in dp. */
     private fun applyRect(w: Window, r: DisplayRect, scale: Double, minimumToo: Boolean) {
         if (minimumToo) {
-            val minHeight = DesktopEdgeGeometry.dpToPx(DesktopDisplayGeometry.NARROW_MIN_HEIGHT_DP.toInt(), scale)
+            // P10: the same floor as DesktopDisplayGeometry.minimumSize (DesktopWindowLimits), no second copy.
+            val minHeight = DesktopWindowLimits.floorSize(scale).height
             w.minimumSize = Dimension(r.width, r.height.coerceAtMost(minHeight))
         }
         w.setBounds(r.x, r.y, r.width, r.height)

@@ -186,9 +186,15 @@ class DesktopPlaybackEngine(
         start()
     }
 
+    // CAST P20 hook: while casting, the cast controller owns load/play/pause/seek/volume and the shown state.
+    @Volatile internal var remote: com.music.muses.desktop.cast.CastRemoteControls? = null
+    internal fun applyRemote(change: (DesktopPlaybackState) -> DesktopPlaybackState) { _state.update(change) }
+    internal fun notifyRemoteEnded() { onEnded() }
+
     // ---- the surface the application uses -------------------------------
 
     fun load(song: Song, playWhenReady: Boolean = true, startAtMs: Long = 0L) {
+        remote?.let { it.load(song, playWhenReady, startAtMs); return } // CAST P20 hook
         retryingSongId = null
         loadInternal(
             song,
@@ -413,20 +419,24 @@ class DesktopPlaybackEngine(
     }
 
     fun togglePlayPause() {
+        remote?.let { if (_state.value.isPlaying) it.pause() else it.play(); return } // CAST P20 hook
         if (paused) play() else pause()
     }
 
     fun play() {
+        remote?.let { it.play(); return } // CAST P20 hook
         paused = false
         _state.update { it.copy(isPlaying = true) }
     }
 
     fun pause() {
+        remote?.let { it.pause(); return } // CAST P20 hook
         paused = true
         _state.update { it.copy(isPlaying = false) }
     }
 
     fun seekTo(positionMs: Long) {
+        remote?.let { it.seekTo(positionMs); return } // CAST P20 hook
         // TEMP seek diagnostics: who asked, so a seek undone by a second one shows up.
         DesktopTrackLog.log(
             "seek requested: ${positionMs}ms (at ${_state.value.positionMs}ms) from " +
@@ -440,6 +450,7 @@ class DesktopPlaybackEngine(
     }
 
     fun setVolume(value: Float) {
+        remote?.let { it.setVolume(value); return } // CAST P20 hook
         volume = value.coerceIn(0f, 1f)
         sink.gain = volume
         _state.update { it.copy(volume = volume) }

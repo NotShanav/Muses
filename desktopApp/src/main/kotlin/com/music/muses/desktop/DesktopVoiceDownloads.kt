@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
 /*
  * Voice commands, part V2: finding and downloading the recognizer program (sherpa-onnx-offline) and
  * the Parakeet model. Nothing here runs unless the owner starts it. Nothing about audio or recognised
- * text is handled here. Downloads are never bundled in the installer.
+ * text is handled here. The program ships in the installer (P08, `DesktopVoiceBundledRuntime.kt`)
+ * and the download below is only a fallback; the model is never bundled.
  */
 
 /** Everything about the recognizer program download in ONE place. */
@@ -184,9 +185,11 @@ internal object DesktopVoiceSidecar {
     private val EXE_NAMES = listOf(DesktopVoiceSidecarSpec.EXE_NAME, DesktopVoiceSidecarSpec.EXE_NAME_POSIX)
 
     /**
-     * Looks for the program in this order: the owner-chosen path ([chosen]: the file itself or a folder
-     * holding it, set in Settings by V4), [appDirs] (next to the app), the app data `voice` folder
-     * (searched a few levels deep), then every folder on PATH. Returns the first match, or null.
+     * Looks for the program in this order: the copy bundled in the installer ([bundled], P08), the
+     * owner-chosen path ([chosen]: the file itself or a folder holding it, set in Settings by V4), the
+     * downloaded copy in the app data `voice` folder ([dataDir], searched a few levels deep), then
+     * [appDirs] (next to the app), then every folder on PATH. Returns the first match, or null; only
+     * then does the download flow come into play.
      */
     fun findExisting(
         chosen: String? = null,
@@ -194,14 +197,16 @@ internal object DesktopVoiceSidecar {
         dataDir: Path = DesktopVoicePaths.dataDir(),
         pathVariable: String? = System.getenv("PATH"),
         pathSeparator: String = java.io.File.pathSeparator,
+        bundled: Path? = DesktopVoiceBundledRuntime.current(), // P08 hook: last, so positional callers still compile
     ): Path? {
+        if (bundled != null && Files.isRegularFile(bundled)) return bundled
         val chosenPath = chosen?.takeIf { it.isNotBlank() }?.let { runCatching { Paths.get(it) }.getOrNull() }
         if (chosenPath != null) {
             if (Files.isRegularFile(chosenPath)) return chosenPath
             if (Files.isDirectory(chosenPath)) findInDir(chosenPath, 3)?.let { return it }
         }
-        for (dir in appDirs) findInDir(dir, 1)?.let { return it }
         if (Files.isDirectory(dataDir)) findInDir(dataDir, 5)?.let { return it }
+        for (dir in appDirs) findInDir(dir, 1)?.let { return it }
         if (!pathVariable.isNullOrBlank()) {
             for (entry in pathVariable.split(pathSeparator)) {
                 if (entry.isBlank()) continue
@@ -253,6 +258,7 @@ internal object DesktopVoiceSidecar {
             Files.createDirectories(dataDir)
             DesktopTrackLog.log("voice: program download start")
             var lastError: VoiceException? = null
+            val attempts = ArrayList<String>() // P08: every address and what it answered, shown to the owner
             var downloaded = false
             for (url in DesktopVoiceSidecarSpec.candidateUrls()) {
                 try {
@@ -270,11 +276,13 @@ internal object DesktopVoiceSidecar {
                     throw e
                 } catch (e: VoiceException) {
                     lastError = e
+                    attempts.add(VoiceProgramFailure.attempt(url, e.code))
                     runCatching { Files.deleteIfExists(archive) }
                 }
             }
             if (!downloaded) {
-                return@withContext Result.failure(lastError ?: VoiceException("network"))
+                val code: String = lastError?.code ?: "network"
+                return@withContext Result.failure(VoiceException(code, attempts.joinToString("\n").ifBlank { null }))
             }
             onProgress(0.85f)
             Files.createDirectories(programDir)

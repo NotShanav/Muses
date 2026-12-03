@@ -153,6 +153,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Menu // COMPACT P11 hook
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -1522,6 +1523,7 @@ fun MusesDesktopApp() {
             },
         )
     }
+    remember(playbackEngine) { com.music.muses.desktop.cast.DesktopCastHub.bind(playbackEngine) } // CAST P21 hook
     val partySync = remember(playbackEngine) {
         DesktopPartySync(
             scope = scope,
@@ -3513,6 +3515,7 @@ fun MusesDesktopApp() {
                     }
                 },
                 overlay = {
+                    DesktopMiniModeAutoOpen(selectedSong != null, overlays.nowPlaying) { overlays.nowPlaying = true } // P12 hook: under 500 dp the window is the player
                     DesktopPlayerSheet(
                         visible = overlays.nowPlaying && selectedSong != null,
                         onDismiss = {
@@ -3633,6 +3636,7 @@ fun MusesDesktopApp() {
                             windowWidth = windowWidth,
                             windowHeight = windowHeight,
                         )
+                        if (DesktopCompactMath.isMiniMode(windowWidth.value)) DesktopMiniBackButton { DesktopWindowMode.exit(); overlays.nowPlaying = false } // P12 hook
                         if (playerMenuOpen) {
                             // Where the player's "…" sits: the right column's credits row, at
                             // the right edge of the centred two-column layout.
@@ -4580,7 +4584,9 @@ private fun DesktopTopBar(
     // A phone-sized window or a portrait screen: Back, Forward and Customise move into the account
     // menu, and the search field takes the strip while it is open.
     val windowWidth = rememberWindowWidthDp()
-    val narrow = DesktopDisplayGeometry.isNarrow(windowWidth.value)
+    // COMPACT P11 hook: below Medium the tabs are icons and Back / Forward / Customise fold into the profile menu.
+    val iconTabs = DesktopSizeClassMath.tabsIconOnly(LocalDesktopSizeClass.current)
+    val narrow = iconTabs || DesktopDisplayGeometry.isNarrow(windowWidth.value)
     val buttonSize = DesktopAdaptiveMath.topBarTarget(LocalDesktopWindowClass.current, 34f).dp.forTouch() // 360 T2 hook
     val captionReserve = if (inlineCaption) 76.dp else 0.dp
     val searchWidth by animateDpAsState(
@@ -4602,6 +4608,7 @@ private fun DesktopTopBar(
         DesktopDestination.EXPLORE to "Explore",
         DesktopDestination.LIBRARY to "Library",
     )
+    val tabIcons = listOf(MusesIcons.Home, MusesIcons.Explore, MusesIcons.Library) // COMPACT P11 hook
     val tabWidth = if (narrow) 52.dp else if (compact) 64.dp else 82.dp
     val activeIndex = tabs.indexOfFirst { it.first == destination }.coerceAtLeast(0)
     val slide by animateFloatAsState(activeIndex.toFloat(), MusesMotion.settle(reduceMotion), label = "navigationPill")
@@ -4670,7 +4677,11 @@ private fun DesktopTopBar(
                                     .padding(horizontal = 9.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(label, color = if (active) Color.White else DesktopSecondary, style = MaterialTheme.typography.labelLarge)
+                                if (iconTabs) {
+                                    Icon(tabIcons[index], label, tint = if (active) Color.White else DesktopSecondary, modifier = Modifier.size(20.dp)) // COMPACT P11 hook
+                                } else {
+                                    Text(label, color = if (active) Color.White else DesktopSecondary, style = MaterialTheme.typography.labelLarge)
+                                }
                             }
                         }
                     }
@@ -4726,12 +4737,15 @@ private fun DesktopTopBar(
 @Composable
 private fun DesktopLegacyTopBar(common: DesktopShellCallbacks, compact: Boolean) {
     val titleBarEnabled by DesktopTitleBarSetting.enabled.collectAsState()
+    // COMPACT P11 hook: the window buttons stay in the sidebar head only while the full sidebar is shown (Wide).
+    val sidebarPlacement = DesktopSizeClassMath.sidebarPlacement(LocalDesktopSizeClass.current, false)
+    val sidebarDrawer = LocalDesktopSidebarDrawer.current
     val inlineCaption = DesktopCaptionPlacement.place( // UI U3 hook: one set of window buttons, see DesktopCaptionPlacement
         drawsOwnWindowFrame = DesktopPlatform.drawsOwnWindowFrame,
         titleBarEnabled = titleBarEnabled,
         panelMode = DesktopEdgePanel.mode.collectAsState().value,
         modernInterface = false,
-        compact = compact,
+        compact = compact || sidebarPlacement != DesktopSidebarPlacement.FULL,
     ) == DesktopCaptionPlace.TOP_BAR
     DesktopTitleBarDragArea(Modifier.fillMaxWidth().height(64.dp)) {
         Box(Modifier.fillMaxSize()) {
@@ -4740,6 +4754,11 @@ private fun DesktopLegacyTopBar(common: DesktopShellCallbacks, compact: Boolean)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (inlineCaption) DesktopWindowButtons()
+                if (sidebarPlacement == DesktopSidebarPlacement.DRAWER && sidebarDrawer != null) { // COMPACT P11 hook: menu button opens the sidebar drawer
+                    DesktopToolbarButton(onClick = { sidebarDrawer.open = !sidebarDrawer.open }, size = 32.dp) {
+                        Icon(Icons.Rounded.Menu, "Menu", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
                 Image(
                     painter = painterResource(Res.drawable.logo_mark),
                     contentDescription = "Muses",
@@ -4870,6 +4889,27 @@ private fun DesktopSidebar(
     focusSearch: Boolean,
     onSearchFocused: () -> Unit,
 ) {
+    val sidebarMode = LocalDesktopSidebarMode.current // COMPACT P11 hook
+    if (sidebarMode == DesktopSidebarMode.RAIL) { // COMPACT P11 hook: Medium shows icons only, no labels
+        val railQueued by DesktopDownloadQueue.active.collectAsState()
+        DesktopSidebarRail(
+            items = listOf(
+                DesktopRailItem(MusesIcons.Search, "Search", destination == DesktopDestination.SEARCH) { onDestinationSelected(DesktopDestination.SEARCH) },
+                DesktopRailItem(MusesIcons.Home, "Home", destination == DesktopDestination.LISTEN_NOW) { onDestinationSelected(DesktopDestination.LISTEN_NOW) },
+                DesktopRailItem(MusesIcons.Explore, "Explore", destination == DesktopDestination.EXPLORE) { onDestinationSelected(DesktopDestination.EXPLORE) },
+                DesktopRailItem(MusesIcons.Library, "Library", destination == DesktopDestination.LIBRARY) { onDestinationSelected(DesktopDestination.LIBRARY) },
+                DesktopRailItem(MusesIcons.Clock, "History", destination == DesktopDestination.HISTORY, dividerBefore = true) { onDestinationSelected(DesktopDestination.HISTORY) },
+                DesktopRailItem(
+                    MusesIcons.Download,
+                    if (railQueued.isEmpty()) "Downloads" else "Downloads · ${railQueued.size}",
+                    destination == DesktopDestination.DOWNLOADS,
+                ) { onDestinationSelected(DesktopDestination.DOWNLOADS) },
+                DesktopRailItem(MusesIcons.Library, "Local Music", destination == DesktopDestination.LOCAL_MUSIC) { onDestinationSelected(DesktopDestination.LOCAL_MUSIC) },
+            ),
+            footer = DesktopRailItem(Icons.Rounded.Settings, "Settings", settingsOpen) { onOpenSettings() },
+        )
+        return
+    }
     val searchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(focusSearch) {
         if (focusSearch) {
@@ -4899,7 +4939,7 @@ private fun DesktopSidebar(
         titleBarEnabled = titleBarEnabled,
         panelMode = DesktopEdgePanel.mode.collectAsState().value,
         modernInterface = false,
-        compact = false,
+        compact = sidebarMode != DesktopSidebarMode.FULL, // COMPACT P11 hook: the drawer has no window buttons (the top bar has them)
     ) == DesktopCaptionPlace.SIDEBAR
     Box(
         Modifier
@@ -5065,6 +5105,7 @@ internal fun DesktopFloatingMiniPlayer(
     onMoreOutput: () -> Unit,
 ) {
     var moreOpen by remember { mutableStateOf(false) }
+    var castPickerOpen by remember { mutableStateOf(false) } // CAST P21 hook
     val dockInteraction = remember { MutableInteractionSource() }
     val dockHovered by dockInteraction.collectIsHoveredAsState()
     val reduceMotion by DesktopAppearanceSettings.reduceAnimation.collectAsState()
@@ -5091,12 +5132,15 @@ internal fun DesktopFloatingMiniPlayer(
         DesktopPillShape.CUSTOM_RADIUS -> RoundedCornerShape(pill.cornerRadius.coerceIn(0, 48).dp)
     }
     val adaptive = LocalDesktopAdaptive.current // 360 T2 hook
+    val sizeClassNow = LocalDesktopSizeClass.current // P12 hook (P11 size class)
     val dockHeightWanted = when (custom.miniPlayerHeight) {
         DesktopMiniPlayerHeight.COMPACT -> 60.dp
         DesktopMiniPlayerHeight.DEFAULT -> 72.dp
         DesktopMiniPlayerHeight.LARGE -> 84.dp
     }
     val dockHeight = DesktopAdaptiveMath.pillHeight(dockHeightWanted.value, adaptive.windowClass).dp // 360 T2 hook
+    val pillTrim = pillNarrow || DesktopCompactMath.hideSecondary(sizeClassNow) // P12 hook: shuffle/repeat live in More
+    val pillProgress = custom.miniPlayerProgress != DesktopMiniProgress.HIDDEN && DesktopCompactMath.pillShowsProgress(sizeClassNow) // P12 hook
     val artShape = when (custom.miniPlayerArtShape) {
         DesktopArtworkShape.SQUARE -> RoundedCornerShape(0.dp)
         DesktopArtworkShape.ROUNDED -> RoundedCornerShape(10.dp)
@@ -5161,14 +5205,14 @@ internal fun DesktopFloatingMiniPlayer(
         val veil = DesktopAdaptiveMath.pillVeil(veilBase, adaptive.windowClass, adaptive.isPortrait) // 360 T2 hook: page text never shows through
         Box(Modifier.fillMaxSize().background(Color(0xFF080A12).copy(alpha = veil), shape))
         val drawPillElementRaw: @Composable (String) -> Unit = { id ->
-            if (id !in pill.hiddenElements) when (id) {
+            if (id !in pill.hiddenElements && DesktopCompactMath.pillShows(id, sizeClassNow)) when (id) { // P12 hook
                 "artwork" -> if (showArt) DesktopPillArtwork(song, artworkModifier, artSize, artShape, spinAnim.value, reduceMotion || pill.trackAnimation == DesktopPillAnimation.NONE, pill.trackAnimationMs)
-                "metadata" -> if (showMetadata || custom.miniPlayerProgress != DesktopMiniProgress.HIDDEN) Column(Modifier.fillMaxWidth()) {
+                "metadata" -> if (showMetadata || pillProgress) Column(Modifier.fillMaxWidth()) {
                     if (showMetadata) {
                         Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                         Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (custom.miniPlayerProgress != DesktopMiniProgress.HIDDEN) {
+                    if (pillProgress) { // P12 hook
                         Spacer(Modifier.height(3.dp))
                         val progressHeight = if (custom.miniPlayerProgress == DesktopMiniProgress.FULL) 4.dp else 2.dp
                         Box(Modifier.fillMaxWidth().height(progressHeight).background(Color.White.copy(alpha = 0.20f))) {
@@ -5197,13 +5241,15 @@ internal fun DesktopFloatingMiniPlayer(
                     if (moreOpen) DismissOnDisplayChange { moreOpen = false }
                     DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
                         if (pillNarrow && pillTouch) DropdownMenuItem(text = { Text("Previous") }, onClick = { moreOpen = false; onPrevious() })
-                        if (!custom.miniPlayerShowShuffle || pillNarrow || "shuffle" in pill.hiddenElements) DropdownMenuItem(text = { Text(if (shuffle) "Turn shuffle off" else "Turn shuffle on") }, onClick = { moreOpen = false; onShuffleChange(!shuffle) })
-                        if (!custom.miniPlayerShowRepeat || pillNarrow || "repeat" in pill.hiddenElements) DropdownMenuItem(text = { Text("Repeat: ${repeatMode.label()}") }, onClick = { moreOpen = false; onRepeatModeChange(repeatMode.next()) })
+                        if (!custom.miniPlayerShowShuffle || pillTrim || "shuffle" in pill.hiddenElements) DropdownMenuItem(text = { Text(if (shuffle) "Turn shuffle off" else "Turn shuffle on") }, onClick = { moreOpen = false; onShuffleChange(!shuffle) })
+                        if (!custom.miniPlayerShowRepeat || pillTrim || "repeat" in pill.hiddenElements) DropdownMenuItem(text = { Text("Repeat: ${repeatMode.label()}") }, onClick = { moreOpen = false; onRepeatModeChange(repeatMode.next()) })
                         DropdownMenuItem(text = { Text("Lyrics") }, onClick = { moreOpen = false; onMoreLyrics() })
                         DropdownMenuItem(text = { Text("Queue") }, onClick = { moreOpen = false; onMoreQueue() })
                         DropdownMenuItem(text = { Text("Audio output") }, onClick = { moreOpen = false; onMoreOutput() })
+                        com.music.muses.desktop.cast.DesktopCastMenuItem(onOpen = { moreOpen = false; castPickerOpen = true }) // CAST P21 hook
                         DropdownMenuItem(text = { Text("Customise pill…") }, onClick = { moreOpen = false; onOpenPillStudio() })
                     }
+                    if (castPickerOpen) com.music.muses.desktop.cast.CastPickerDialog(onDismiss = { castPickerOpen = false }) // CAST P21 hook
                 }
             }
         }
@@ -5467,7 +5513,16 @@ private fun DesktopFrame(
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { // 360 T2 hook: window class for the whole shell and its overlays
                     val adaptive = remember(maxWidth, maxHeight) { DesktopAdaptiveMath.adaptiveFor(maxWidth.value, maxHeight.value) }
                     val windowClass = adaptive.windowClass
-                    CompositionLocalProvider(LocalDesktopAdaptive provides adaptive, LocalDesktopWindowClass provides windowClass) {
+                    val sizeClass = remember(maxWidth) { sizeClassFor(maxWidth.value) } // COMPACT P11 hook: Wide / Medium / Compact / Mini
+                    val sidebarDrawer = remember { DesktopSidebarDrawer() } // COMPACT P11 hook
+                    val sidebarPlacement = DesktopSizeClassMath.sidebarPlacement(sizeClass, modernMode) // COMPACT P11 hook
+                    LaunchedEffect(pageTransitionKey, sidebarPlacement) { sidebarDrawer.open = false } // COMPACT P11 hook: drawer closes on navigation
+                    CompositionLocalProvider(
+                        LocalDesktopAdaptive provides adaptive,
+                        LocalDesktopWindowClass provides windowClass,
+                        LocalDesktopSizeClass provides sizeClass, // COMPACT P11 hook
+                        LocalDesktopSidebarDrawer provides sidebarDrawer, // COMPACT P11 hook
+                    ) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val compact = adaptive.isBelowExpanded // 360 T2 hook (was maxWidth < 980.dp)
                         val panelOverlay = DesktopAdaptiveMath.sidePanelAsOverlay(adaptive.widthDp) // 360 T2 hook
@@ -5476,7 +5531,7 @@ private fun DesktopFrame(
                         // Legacy keeps its full-height sidebar; Modern moves primary navigation
                         // to the top strip and floats its player over the page.
                         Row(Modifier.fillMaxSize()) {
-                            if (!compact && !modernMode) sidebar()
+                            DesktopSidebarSlot(sidebarPlacement, sidebar) // COMPACT P11 hook (was: if (!compact && !modernMode) sidebar())
                             Column(Modifier.weight(1f).fillMaxHeight()) {
                             topBar(compact)
                             Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -5550,6 +5605,7 @@ private fun DesktopFrame(
                             }
                             }
                         }
+                        DesktopSidebarDrawerHost(sidebarPlacement, sidebarDrawer, sidebar) // COMPACT P11 hook
                     }
                     overlay()
                     } // 360 T2 hook: end of CompositionLocalProvider
@@ -6172,6 +6228,12 @@ internal enum class DesktopSettingsSection {
     SOUND_EFFECTS,
     /** STUDIO S1: the memory-report rows, moved out of APPEARANCE. */
     DIAGNOSTICS,
+    /** ABOUT P03: the version row and the Credits and licences row (category About). */
+    CREDITS,
+    /** VOICE P04: the voice command rows (category Voice commands), moved out of Experimental. */
+    VOICE,
+    /** EXPERIMENTAL P05: artwork transition, earbuds, Muses Web and the side panel (category Experimental). */
+    EXPERIMENTAL,
 }
 
 /**
@@ -6546,19 +6608,39 @@ private fun DesktopSettingsScreen(
                 SettingsGroup(DesktopStrings["storage", "Storage"]) {
                     var limitMb by remember { mutableStateOf(DesktopMediaCache.limitMb()) }
                     var cleared by remember { mutableStateOf<String?>(null) }
-                    if (settingsRowVisible(DesktopStrings["song_cache_limit", "Song cache limit"])) {
+                    // P07 hook: the warning keeps a one-line subtitle; the longer explanation sits behind the info button.
+                    var cacheDetailOpen: Boolean by remember { mutableStateOf(false) }
+                    val cacheLimitHigh: Boolean = limitMb > DesktopMediaCache.WARNING_MB
+                    val cacheDetail: String? = if (cacheLimitHigh) {
+                        "Downloaded audio stays on disk for instant seeking and replays. A large limit can take a noticeable share of your free space."
+                    } else {
+                        null
+                    }
+                    if (settingsRowVisible(DesktopStrings["song_cache_limit", "Song cache limit"], cacheDetail ?: "")) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                        Text(DesktopStrings["song_cache_limit", "Song cache limit"], style = MaterialTheme.typography.bodyLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                DesktopStrings["song_cache_limit", "Song cache limit"],
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (cacheDetail != null) {
+                                SettingsDetailButton(cacheDetailOpen) { cacheDetailOpen = !cacheDetailOpen }
+                            }
+                        }
                         Text(
-                            if (limitMb > DesktopMediaCache.WARNING_MB) {
-                                "Keeps up to ${formatCacheSize(limitMb)} of downloaded audio on disk. " +
-                                    "This can take a noticeable share of your free space."
+                            if (cacheLimitHigh) {
+                                "Keeps up to ${formatCacheSize(limitMb)} of audio on disk. May use a lot of free space"
                             } else {
                                 "Keeps downloaded audio on disk for instant seeking and replays"
                             },
                             color = DesktopSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (cacheDetail != null && settingsDetailShown(cacheDetailOpen, LocalSettingsQuery.current, cacheDetail)) {
+                            Spacer(Modifier.height(6.dp))
+                            SettingsDetailText(cacheDetail)
+                        }
                         DesktopBareSlider(
                             value = limitMb.toFloat(),
                             onValueChange = { limitMb = it.roundToInt() },
@@ -6625,7 +6707,7 @@ private fun DesktopSettingsScreen(
             if (section == DesktopSettingsSection.APPEARANCE) settingsSectionItem(section, sectionMatches) {
                 var advancedAppearanceOpen by remember { mutableStateOf(false) } // UI U8 hook
                 // STUDIO S2 hook: the old single Appearance group, split into labelled sub-groups (rows unchanged).
-                SettingsGroup(DesktopStrings["settings_appearance_interface", "Interface"]) {
+                CollapsibleSettingsGroup(DesktopStrings["settings_appearance_interface", "Interface"], startOpen = true) {
                     val interfaceMode by DesktopInterfaceSettings.mode.collectAsState()
                     val interfaceTitle = DesktopStrings["desktop_interface_mode", "Desktop interface"]
                     val interfaceSubtitle = DesktopStrings[
@@ -6673,7 +6755,7 @@ private fun DesktopSettingsScreen(
                         }
                     }
                 }
-                SettingsGroup(DesktopStrings["settings_appearance_background", "Background"]) {
+                CollapsibleSettingsGroup(DesktopStrings["settings_appearance_background", "Background"]) {
                     val fluidity by DesktopFluiditySettings.enabled.collectAsState()
                     SettingsToggle(
                         DesktopStrings["fluidity_mode", "Fluidity mode"],
@@ -6764,7 +6846,7 @@ private fun DesktopSettingsScreen(
                         }
                     }
                 }
-                SettingsGroup(DesktopStrings["settings_appearance_player", "Player"]) {
+                CollapsibleSettingsGroup(DesktopStrings["settings_appearance_player", "Player"]) {
                     SettingsToggle(
                         DesktopStrings["full_screen_cover_art", "Full-screen cover art"],
                         DesktopStrings["full_screen_cover_art_subtitle", "Runs the cover to the edges of the player instead of a square sleeve"],
@@ -6789,14 +6871,14 @@ private fun DesktopSettingsScreen(
                         )
                     }
                 }
-                SettingsGroup(DesktopStrings["settings_appearance_pill", "Floating pill"]) { // UI U8 hook
+                CollapsibleSettingsGroup(DesktopStrings["settings_appearance_pill", "Floating pill"]) { // UI U8 hook
                     SettingsNavigationRow(
                         title = "Floating pill",
                         subtitle = "Arrange, preview, and tune the floating player",
                         onClick = onOpenPillStudio,
                     )
                 }
-                SettingsGroup(DesktopStrings["settings_appearance_advanced", "Advanced appearance"]) { // UI U8 hook
+                CollapsibleSettingsGroup(DesktopStrings["settings_appearance_advanced", "Advanced appearance"]) { // UI U8 hook
                     SettingsNavigationRow(
                         title = "Advanced appearance",
                         subtitle = if (advancedAppearanceOpen) "Tap to hide the rest of the appearance settings" else "Player background, Home, Studio, window and performance",
@@ -6805,7 +6887,7 @@ private fun DesktopSettingsScreen(
                 }
                 // UI U8 hook: everything else stays here, shown when expanded or while searching.
                 if (advancedAppearanceOpen || LocalSettingsQuery.current.isNotBlank()) {
-                SettingsGroup("Player background") {
+                CollapsibleSettingsGroup("Player background") {
                     val playerBackgroundTitle = DesktopStrings["player_background", "Player background"]
                     val playerBackgroundSubtitle = DesktopStrings[
                         "player_background_subtitle",
@@ -6862,14 +6944,14 @@ private fun DesktopSettingsScreen(
                         onLegacyMeshGradientChange,
                     )
                 }
-                SettingsGroup("Home") {
+                CollapsibleSettingsGroup("Home") {
                     SettingsNavigationRow(
                         title = "Home sections",
                         subtitle = "Choose which shelves appear on Home and set their order",
                         onClick = onOpenHomeSections,
                     )
                 }
-                SettingsGroup("Studio and customisation") {
+                CollapsibleSettingsGroup("Studio and customisation") {
                     if (settingsRowVisible("Advanced customisation", "Theme colour typography density glass blur motion navigation mini-player player background home library presets import export")) {
                         CompositionLocalProvider(LocalSettingsQuery provides "") {
                             DesktopAdvancedCustomizationSettings(onOpenHomeSections)
@@ -6886,7 +6968,7 @@ private fun DesktopSettingsScreen(
                         }
                     }
                 }
-                SettingsGroup(DesktopStrings["settings_appearance_window", "Window and performance"]) {
+                CollapsibleSettingsGroup(DesktopStrings["settings_appearance_window", "Window and performance"]) {
                     val reduceDynamicBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
                     SettingsToggle(
                         DesktopStrings["reduce_dynamic_blur", "Reduce dynamic blur"],
@@ -7143,6 +7225,87 @@ private fun DesktopSettingsScreen(
                         onOpenIntegrations,
                     )
                 }
+                DesktopDataTransferGroup() // DATA P15 hook
+            }
+            // EXPERIMENTAL P05 hook: four features, each its own group; their extra rows show only while the feature is on.
+            if (section == DesktopSettingsSection.EXPERIMENTAL) settingsSectionItem(section, sectionMatches) {
+                if (LocalSettingsQuery.current.isBlank()) {
+                    Text(
+                        DesktopStrings["settings_experimental_intro", "Features that work but are still being tuned."],
+                        color = DesktopSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                    )
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_art", "Artwork transition"]) {
+                    val artExperimentCfg by DesktopAdvancedAppearance.config.collectAsState()
+                    SettingsToggle(
+                        "Artwork snap transition (experimental)",
+                        "Artwork turns to particles and flies into the player pill when you start a song. Off stops it completely; the mode (every click or only on change) is in the player pill settings.",
+                        artExperimentCfg.artTransitionMode != DesktopArtTransitionMode.OFF,
+                    ) { on ->
+                        DesktopAdvancedAppearance.update {
+                            it.copy(artTransitionMode = if (on) DesktopArtTransitionMode.EVERY_CLICK else DesktopArtTransitionMode.OFF)
+                        }
+                    }
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_earbuds", "Earbuds"]) {
+                    // BUDS B3 hook: earbuds (experimental) rows.
+                    DesktopBudsSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_web", "Muses Web"]) {
+                    // WEB 1 hook: Muses Web (experimental) rows.
+                    DesktopWebSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                        navigation = { title, subtitle, onClick -> SettingsNavigationRow(title, subtitle, onClick) },
+                        searching = LocalSettingsQuery.current.isNotBlank(),
+                    )
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_edge", "Side panel"]) {
+                    // EDGE 3 hook: Side panel (experimental) rows.
+                    DesktopEdgeSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_cast", "Cast (experimental)"]) { // CAST P21 hook
+                    com.music.muses.desktop.cast.DesktopCastSettingsRows(
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
+            }
+            // VOICE V4 hook: voice commands, their own category (P04).
+            if (section == DesktopSettingsSection.VOICE) settingsSectionItem(section, sectionMatches) {
+                SettingsGroup(DesktopStrings["settings_voice", "Voice commands"]) {
+                    DesktopVoiceSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                        navigation = { title, subtitle, onClick -> SettingsNavigationRow(title, subtitle, onClick) },
+                        searching = LocalSettingsQuery.current.isNotBlank(),
+                    )
+                }
+            }
+            // ABOUT P03 hook: version and Credits and licences (DesktopCredits.kt); Memory report follows.
+            if (section == DesktopSettingsSection.CREDITS) settingsSectionItem(section, sectionMatches) {
+                SettingsGroup(DesktopStrings["settings_credits", "Credits"]) {
+                    val aboutVersion: String = remember { System.getProperty("muses.version") ?: "1.0.0" }
+                    val versionTitle: String = DesktopStrings["settings_version", "Version"]
+                    if (settingsRowVisible(versionTitle, aboutVersion)) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                            Text(versionTitle, style = MaterialTheme.typography.bodyLarge)
+                            Text("Muses $aboutVersion", style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
+                        }
+                    }
+                    SettingsNavigationRow(
+                        title = DesktopStrings["settings_credits_licences", "Credits and licences"],
+                        subtitle = DesktopStrings["settings_credits_licences_subtitle", "What Muses is built on, and the terms of each part"],
+                        onClick = onOpenLicenses,
+                    )
+                }
             }
             // STUDIO S1 hook: moved here from the Appearance group.
             if (section == DesktopSettingsSection.DIAGNOSTICS) settingsSectionItem(section, sectionMatches) {
@@ -7174,44 +7337,10 @@ private fun DesktopSettingsScreen(
                         onShowNerdStatsChange,
                     )
                 }
-                // VOICE V4 hook: the Experimental group (voice commands), inside the Advanced category.
-                SettingsGroup("Experimental") {
-                    val artExperimentCfg by DesktopAdvancedAppearance.config.collectAsState()
-                    SettingsToggle(
-                        "Artwork snap transition (experimental)",
-                        "Artwork turns to particles and flies into the player pill when you start a song. Off stops it completely; the mode (every click or only on change) is in the player pill settings.",
-                        artExperimentCfg.artTransitionMode != DesktopArtTransitionMode.OFF,
-                    ) { on ->
-                        DesktopAdvancedAppearance.update {
-                            it.copy(artTransitionMode = if (on) DesktopArtTransitionMode.EVERY_CLICK else DesktopArtTransitionMode.OFF)
-                        }
-                    }
-                    DesktopVoiceSettingsRows(
-                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
-                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
-                    )
-                    // BUDS B3 hook: earbuds (experimental) rows, same group as voice.
-                    DesktopBudsSettingsRows(
-                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
-                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
-                    )
-                    // WEB 1 hook: Muses Web (experimental) rows, same group.
-                    DesktopWebSettingsRows(
-                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
-                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
-                    )
-                    // EDGE 3 hook: Side panel (experimental) rows, same group.
-                    DesktopEdgeSettingsRows(
-                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
-                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
-                    )
-                }
+                // VOICE V4 hook: the Experimental group moved to its own category (EXPERIMENTAL P05 hook, block below).
             }
             }
-            // STUDIO S1 hook: licences sit with Advanced (and are found by a search).
-            if (searching || selectedCategory == DesktopSettingsCategory.ADVANCED) item {
-                DesktopSettingsFooter(onLicenses = onOpenLicenses)
-            }
+            // STUDIO S1 hook: licences moved to About (see the ABOUT P03 hook above); DesktopSettingsFooter is now unused.
         }
         }
                 }
@@ -7873,6 +8002,7 @@ private fun DesktopLicensesPage(onDismiss: () -> Unit) {
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            desktopCreditsItems() // ABOUT P03 hook: the credits list comes first, then the licence text below.
             DesktopLicenses.groups.forEach { group ->
                 item(key = group.title) {
                     SettingsGroup(group.title) {
@@ -8454,7 +8584,7 @@ private fun DesktopCollectionSongRow(
             overflow = TextOverflow.Ellipsis,
         )
         // Every row of an album is on that album; the column would only repeat the page's title.
-        if (collectionType != BrowseType.ALBUM) {
+        if (collectionType != BrowseType.ALBUM && DesktopCompactMath.showAlbumColumn(LocalDesktopSizeClass.current)) { // P12 hook
             Text(
                 song.albumName ?: "—",
                 Modifier.weight(0.25f).padding(horizontal = 8.dp),
@@ -8463,7 +8593,7 @@ private fun DesktopCollectionSongRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
+        if (DesktopCompactMath.showDuration(LocalDesktopSizeClass.current)) Text( // P12 hook
             song.durationText ?: "—",
             Modifier.width(58.dp),
             color = DesktopSecondary,
@@ -8471,7 +8601,7 @@ private fun DesktopCollectionSongRow(
             style = MaterialTheme.typography.bodySmall,
         )
         Row(
-            Modifier.width(collectionActionsWidth(onRemove != null)),
+            Modifier.desktopCompactActions(LocalDesktopSizeClass.current, collectionActionsWidth(onRemove != null)), // P12 hook
             horizontalArrangement = Arrangement.End,
         ) {
             onRemove?.let { remove ->
@@ -8815,7 +8945,7 @@ internal fun BoxScope.DesktopShelfArrow(
 
 @Composable
 private fun DesktopShelfCard(item: ShelfItem, onClick: (ShelfItem) -> Unit) {
-    val width = 158.dp
+    val width = DesktopCompactMath.shelfCardWidth(158f, LocalDesktopSizeClass.current).dp // P12 hook
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier
@@ -8962,12 +9092,16 @@ private fun pagePadding(
     top: Dp = 0.dp,
     end: Dp = 0.dp,
     bottom: Dp = 0.dp,
-): PaddingValues = PaddingValues(
-    start = start,
-    top = top,
-    end = end,
-    bottom = bottom + LocalDesktopBottomInset.current,
-)
+): PaddingValues {
+    // COMPACT P11 hook: smaller horizontal padding in Medium and Compact; the factor is exactly 1 at Wide.
+    val factor = DesktopSizeClassMath.pageHorizontalFactor(LocalDesktopSizeClass.current)
+    return PaddingValues(
+        start = start * factor,
+        top = top,
+        end = end * factor,
+        bottom = bottom + LocalDesktopBottomInset.current,
+    )
+}
 
 @Composable
 private fun SectionTitle(
@@ -9053,10 +9187,10 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
 }
 
 /** What the settings field is filtering on, or blank when it is empty. */
-private val LocalSettingsQuery = compositionLocalOf { "" }
+internal val LocalSettingsQuery = compositionLocalOf { "" }
 
 /** Where a row tells its group that it survived the filter, so an empty group can hide its name. */
-private val LocalSettingsMatches = compositionLocalOf<MutableList<String>?> { null }
+internal val LocalSettingsMatches = compositionLocalOf<MutableList<String>?> { null }
 
 /**
  * Whether a row with this text belongs on screen, and registering it with its group when it does.
@@ -9144,20 +9278,42 @@ internal fun DesktopBareSlider(
 
 @Composable
 private fun SettingsToggle(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    if (!settingsRowVisible(title, subtitle)) return
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .desktopRowClickable { onCheckedChange(!checked) }
-            .padding(vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 3)
+    SettingsToggle(title, subtitle, null, checked, onCheckedChange) // P07 hook: no detail
+}
+
+/** A toggle whose longer explanation sits behind a small info button ([detail], searchable). */
+@Composable
+private fun SettingsToggle(
+    title: String,
+    subtitle: String,
+    detail: String?, // P07 hook
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    var detailOpen: Boolean by remember { mutableStateOf(false) }
+    if (!settingsRowVisible(title, settingsMatchText(subtitle, detail))) return
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .desktopRowClickable { onCheckedChange(!checked) }
+                .padding(vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 3)
+            }
+            if (detail != null) {
+                Spacer(Modifier.width(8.dp))
+                SettingsDetailButton(detailOpen) { detailOpen = !detailOpen }
+            }
+            Spacer(Modifier.width(18.dp))
+            Switch(checked = checked, onCheckedChange = onCheckedChange, colors = desktopSwitchColors())
         }
-        Spacer(Modifier.width(18.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, colors = desktopSwitchColors())
+        if (detail != null && settingsDetailShown(detailOpen, LocalSettingsQuery.current, detail)) {
+            SettingsDetailText(detail)
+        }
     }
 }
 
@@ -9166,30 +9322,41 @@ private fun SettingsRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    detail: String? = null, // P07 hook: before onClick so trailing-lambda callers still bind to onClick
     onClick: (() -> Unit)? = null,
 ) {
-    if (!settingsRowVisible(title, subtitle)) return
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .desktopRowClickable(enabled = onClick != null) { onClick?.invoke() }
-            .padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center,
+    var detailOpen: Boolean by remember { mutableStateOf(false) }
+    if (!settingsRowVisible(title, settingsMatchText(subtitle, detail))) return
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .desktopRowClickable(enabled = onClick != null) { onClick?.invoke() }
+                .padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = DesktopAccent, modifier = Modifier.size(19.dp))
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = DesktopAccent, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 3)
+            }
+            if (detail != null) {
+                Spacer(Modifier.width(8.dp))
+                SettingsDetailButton(detailOpen) { detailOpen = !detailOpen }
+            }
+            if (onClick != null) {
+                Spacer(Modifier.width(10.dp))
+                Icon(MusesIcons.ChevronRight, null, tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+            }
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 3)
-        }
-        if (onClick != null) {
-            Spacer(Modifier.width(10.dp))
-            Icon(MusesIcons.ChevronRight, null, tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+        if (detail != null && settingsDetailShown(detailOpen, LocalSettingsQuery.current, detail)) {
+            SettingsDetailText(detail)
         }
     }
 }
