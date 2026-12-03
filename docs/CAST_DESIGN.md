@@ -18,9 +18,13 @@ The device does not receive audio from the PC over the control connection. The P
 - Devices announce service type `_googlecast._tcp.local.` over multicast DNS.
 - TXT keys used: `fn` friendly name, `md` model, `id` device id. Others (`ca`, `st`, `ic`, `ve` ...) are ignored.
 - Address and port come from the SRV and A records. The port is normally 8009.
-- Library: JmDNS 3.5.9 (`org.jmdns:jmdns`), the one library the owner allowed for Cast.
-- Rules: accept only private IPv4 addresses (10/8, 172.16/12, 192.168/16). Listen only while the device picker is open: `start()` when it opens, `stop()` when it closes. JmDNS is bound to the first up, non-loopback interface with a private IPv4 address so a VPN or VM adapter is not used.
-- Code: `cast/CastDevice.kt`, `cast/CastDiscovery.kt` (`CastDiscovery`, `JmdnsCastDiscovery`, `CastDeviceParser`).
+- Libraries: JmDNS 3.5.9 (`org.jmdns:jmdns`), the one library the owner allowed for Cast, plus a hand-written mDNS scanner that needs no library. The picker runs both (`HybridCastDiscovery`) and merges the devices by address and port.
+- Rules: accept only private IPv4 addresses (10/8, 172.16/12, 192.168/16). Listen only while the device picker is open: `start()` when it opens, `stop()` when it closes.
+- Adapters: `CastNetworks` lists every up, non-loopback adapter with a private IPv4 address: the one Windows uses to reach the internet first, then ones that do not look virtual, then virtual ones. JmDNS gets up to 4 non-virtual ones, the raw scanner up to 8 (virtual last).
+- Raw scanner (`CastRawMdnsDiscovery`): per adapter, an IPv4-only NIO `DatagramChannel` bound to an ephemeral port sends a PTR query for `_googlecast._tcp.local` to 224.0.0.251:5353 (rounds at 0, 1, 3, 7 s, then every 10 s). Because the source port is not 5353, the device answers by unicast to that port (RFC 6762 section 6.7, "legacy unicast"), so it does not matter who owns UDP 5353 on the PC. A best-effort extra socket on 5353 joins the group on every adapter to hear multicast answers. PTR, SRV, TXT and A records are parsed by hand (`CastMdnsPacket`) and joined into devices (`CastMdnsCollector`); a missing SRV, TXT or A is asked for again; with no A record, the packet's source address is used.
+- Diagnostics (`CastDiagnostics`): every adapter and why it was or was not used, whether each `JmDNS.create` worked, every service event, every rejected device and why. The picker shows a one-line summary and a Details view; the same lines go to `muses-cast-discovery.log` in the system temp folder.
+- Code: `cast/CastDevice.kt`, `cast/CastDiscovery.kt` (`CastDiscovery`, `JmdnsCastDiscovery`, `CastDeviceParser`), `cast/CastHybridDiscovery.kt`, `cast/CastRawMdnsDiscovery.kt`, `cast/CastMdnsPacket.kt`, `cast/CastMdnsCollector.kt`, `cast/CastNetworks.kt`, `cast/CastDiagnostics.kt`.
+- Not done: DIAL/SSDP (UDP 1900) discovery. Google Home and Cast speakers use mDNS only; some TVs and streaming sticks are listed by Chrome through DIAL and may not speak the Cast protocol on port 8009 at all.
 
 ## 2. Control connection
 

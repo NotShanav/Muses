@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -35,6 +40,8 @@ import com.music.muses.desktop.DesktopPlaybackEngine
 import com.music.muses.desktop.DesktopPlayerHost
 import com.music.muses.desktop.DesktopSecondary
 import com.music.muses.ui.player.CastUi
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -75,7 +82,8 @@ internal object DesktopCastSettings {
 internal object DesktopCastHub {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    val discovery: CastDiscovery by lazy { JmdnsCastDiscovery() }
+    // JmDNS plus a hand-written mDNS scanner, with diagnostics (see HybridCastDiscovery).
+    val discovery: HybridCastDiscovery by lazy { HybridCastDiscovery() }
 
     @Volatile private var controller: CastController? = null
     @Volatile private var boundEngine: DesktopPlaybackEngine? = null
@@ -164,6 +172,10 @@ internal fun CastPickerDialog(onDismiss: () -> Unit) {
     }
     val devices: List<CastDevice> by DesktopCastHub.discovery.devices.collectAsState()
     val status: CastControllerState by DesktopCastHub.status.collectAsState()
+    val diagnostics: CastDiagnostics = DesktopCastHub.discovery.diagnostics
+    val diagnosticSummary: String by diagnostics.summary.collectAsState()
+    val diagnosticLines: List<String> by diagnostics.lines.collectAsState()
+    var showDetails: Boolean by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Cast to a device") },
@@ -225,6 +237,39 @@ internal fun CastPickerDialog(onDismiss: () -> Unit) {
                                 }
                             }
                         }
+                    }
+                }
+                // Why nothing is listed, when nothing is: what was tried and what came back.
+                if (devices.isEmpty() && diagnosticSummary.isNotEmpty()) {
+                    Text(diagnosticSummary, style = MaterialTheme.typography.labelSmall, color = DesktopSecondary)
+                }
+                if (diagnosticSummary.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { showDetails = !showDetails }) {
+                            Text(if (showDetails) "Hide details" else "Details")
+                        }
+                        TextButton(
+                            onClick = {
+                                try {
+                                    Toolkit.getDefaultToolkit().systemClipboard
+                                        .setContents(StringSelection(diagnostics.asText()), null)
+                                } catch (_: Exception) {
+                                    // No clipboard available: the lines are also in the log file.
+                                }
+                            },
+                        ) { Text("Copy") }
+                    }
+                }
+                if (showDetails) {
+                    Column(modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+                        for (entry in diagnosticLines) {
+                            Text(entry, style = MaterialTheme.typography.labelSmall, color = DesktopSecondary)
+                        }
+                        Text(
+                            "Log file: " + diagnostics.logFile.absolutePath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DesktopSecondary,
+                        )
                     }
                 }
             }
