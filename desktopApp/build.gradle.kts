@@ -500,6 +500,9 @@ compose.desktop {
         // expand it, and the JVM then just fails to write the report. `%p` is the process id.
         jvmArgs("-XX:ErrorFile=\$APPDIR/hs_err_pid%p.log")
         jvmArgs("-Dmuses.version=$appVersion")
+        // CAST FIX: JmDNS 3.5.9 fails on Windows with "SocketException: Invalid argument: setsockopt"
+        // when the JVM opens dual-stack (IPv6) multicast sockets. IPv4-only sockets avoid it.
+        jvmArgs("-Djava.net.preferIPv4Stack=true")
         if (desktopModuleIndexUrl.isNotBlank()) {
             jvmArgs("-Dmuses.module.index=$desktopModuleIndexUrl")
         }
