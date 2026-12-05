@@ -23,8 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import muses.desktopapp.generated.resources.Res
@@ -127,6 +129,8 @@ private fun desktopApplication() = application {
             DesktopWindowMode.adopt(it)
         }
     }
+    // MAXFIX: true where the Compose resize strip must not exist while maximized (Windows, own frame).
+    val maximizeDropsResizer = DesktopPlatform.isWindows && DesktopPlatform.drawsOwnWindowFrame
     key(windowEpoch) {
     Window(
         onCloseRequest = { if (DesktopWindowVisibility.onCloseRequest()) exitApplication() },
@@ -141,7 +145,13 @@ private fun desktopApplication() = application {
         // DWM's material show through the chrome. Fixed at creation, so it is on wherever the
         // material is possible and the chosen one can be switched live — see [DesktopWindowBackdrop].
         transparent = DesktopWindowBackdrop.available,
-        resizable = edgeFlags.resizable, // EDGE 2 hook
+        // MAXFIX: Compose lays its own 8dp resize strip (UndecoratedWindowResizer) over every edge of an
+        // undecorated, resizable window, whatever the placement. Maximized, that strip sits on the
+        // screen's edge pixels: the resize cursor, and presses that never reach the content.
+        // Compose's strip is switched off only while the window is maximized; restoring turns
+        // `resizable` back on, so a restored window resizes exactly as before. The native frame
+        // keeps its styles through the change (WM_STYLECHANGING in window_jni.cpp).
+        resizable = edgeFlags.resizable && (state.placement == WindowPlacement.Floating || !maximizeDropsResizer), // EDGE 2 hook
         alwaysOnTop = edgeFlags.alwaysOnTop, // EDGE 2 hook
         focusable = edgeFlags.focusable, // EDGE 2 hook
     ) {
@@ -153,6 +163,16 @@ private fun desktopApplication() = application {
         }
         // EDGE 2 hook: a hover reveal never takes focus; once the owner clicked, `focusable` is on and focus follows.
         LaunchedEffect(edgeFlags.focusable) { DesktopEdgePanel.grantFocus(composeWindow) }
+        // MAXFIX: geometry and edge probes in desktop.log shortly after each maximize (and a second
+        // time once everything has settled); diagnostics only, nothing is changed.
+        LaunchedEffect(composeWindow, state.placement) {
+            if (DesktopPlatform.isWindows && state.placement != WindowPlacement.Floating) {
+                delay(400L)
+                DesktopMaximizeDiagnostics.log(composeWindow, state, "400ms after maximize")
+                delay(1_600L)
+                DesktopMaximizeDiagnostics.log(composeWindow, state, "2s after maximize")
+            }
+        }
         val openingSize = remember { state.size }
         LaunchedEffect(composeWindow) {
             // AWT's default is white, and it is what shows for the frame or two a moved or resized

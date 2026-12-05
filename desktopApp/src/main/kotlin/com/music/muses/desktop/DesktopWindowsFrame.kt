@@ -30,6 +30,7 @@ internal object DesktopWindowsFrame {
             }
             if (ready) {
                 installed = true
+                applyMaxClampSwitch()
                 return true
             }
             delay(INSTALL_RETRY_MILLIS)
@@ -37,6 +38,34 @@ internal object DesktopWindowsFrame {
         DesktopTrackLog.log("native Windows frame could not find the visible app window")
         return false
     }
+
+    /**
+     * MAXFIX: the native frame rewrites a maximized window's rectangle to the monitor's work area
+     * (see WM_WINDOWPOSCHANGING in window_jni.cpp). It is on unless the environment variable
+     * MUSES_NO_MAX_CLAMP is set (or the JVM property muses.maxClamp is "off"), which lets the owner
+     * compare the two behaviours from desktop.log without another build.
+     */
+    private fun applyMaxClampSwitch() {
+        val envOff = System.getenv("MUSES_NO_MAX_CLAMP").orEmpty().isNotBlank()
+        val propertyOff = System.getProperty("muses.maxClamp").orEmpty().equals("off", ignoreCase = true)
+        val off = envOff || propertyOff
+        runCatching { nativeSetMaxClamp(!off) }
+            .onFailure { DesktopTrackLog.log("maxfix: could not set the clamp switch: ${it.message}") }
+        DesktopTrackLog.log("maxfix: maximize clamp is " + (if (off) "OFF (switch)" else "on"))
+    }
+
+    /**
+     * MAXFIX: rectangles, styles, child windows and edge probes of the native window as lines of
+     * text, or null without the bridge. Read only; for [DesktopMaximizeDiagnostics].
+     */
+    fun describe(): String? =
+        if (installed) runCatching { nativeDescribe() }.getOrNull() else null
+
+    @JvmStatic
+    private external fun nativeSetMaxClamp(enabled: Boolean)
+
+    @JvmStatic
+    private external fun nativeDescribe(): String?
 
     fun minimize(): Boolean = installed && runCatching { nativeMinimize() }.getOrDefault(false)
 

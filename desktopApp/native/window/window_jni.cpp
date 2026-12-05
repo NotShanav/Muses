@@ -90,6 +90,17 @@ constexpr UINT WM_MUSES_FIXMAX = WM_APP + 0x43;
 // The backdrop last asked for, so a refresh can put the same frame margins back.
 std::atomic<int> g_backdrop_kind{0};
 
+// MAXFIX: the maximized-window clamp (see WM_WINDOWPOSCHANGING in frame_proc). On by default; Kotlin
+// turns it off when the environment variable MUSES_NO_MAX_CLAMP is set, so the owner can compare.
+std::atomic<bool> g_clamp_enabled{true};
+// How many proposed maximized rectangles were rewritten, the last one proposed and the one forced
+// (left, top, right, bottom each). Read by describe_window() for desktop.log.
+std::atomic<int> g_clamp_count{0};
+std::atomic<int> g_clamp_proposed[4] = {};
+std::atomic<int> g_clamp_forced[4] = {};
+// How many times a style change that would have dropped the frame bits was corrected while maximized.
+std::atomic<int> g_style_guard_count{0};
+
 #ifndef SM_CONVERTIBLESLATEMODE
 #define SM_CONVERTIBLESLATEMODE 0x2003
 #endif
@@ -150,13 +161,84 @@ LRESULT CALLBACK frame_proc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
             // extend a few pixels into a taskbar docked at the top of the monitor. Use the monitor
             // work area for the client portion so the first row is never hidden behind the taskbar.
             MONITORINFO monitor{sizeof(MONITORINFO)};
-            const HMONITOR handle = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
-            if (handle != nullptr && GetMonitorInfoW(handle, &monitor) != FALSE) {
-                auto* sizes = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+            auto* sizes = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+            // MAXFIX: the monitor the NEW window rectangle is on, not the one the window was on
+            // (they differ while a maximized window is moved to another monitor).
+            HMONITOR handle = sizes != nullptr
+                ? MonitorFromRect(&sizes->rgrc[0], MONITOR_DEFAULTTONULL)
+                : nullptr;
+            if (handle == nullptr) handle = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+            if (sizes != nullptr && handle != nullptr && GetMonitorInfoW(handle, &monitor) != FALSE) {
                 sizes->rgrc[0] = monitor.rcWork;
             }
         }
         return 0;
+    }
+
+    // MAXFIX: Windows hands a maximized WS_THICKFRAME window a rectangle that is the work area
+    // inflated by the invisible resize border (9 px at 125%): desktop.log shows [-9,-9,1929,1209]
+    // for every maximize even though WM_GETMINMAXINFO below asks for the work area. Whatever asks
+    // for that rectangle (the maximize itself, AWT repeating its stale Java bounds, a DPI change) is
+    // rewritten HERE, before it is applied, so the window, its client area, AWT's size and Skia's
+    // surface are all exactly the work area and nothing is left to correct afterwards.
+    //
+    // Only a rectangle that covers the whole work area is rewritten, so a restore (which hands
+    // back the smaller normal rectangle) is never touched, and nothing happens while minimized.
+    if (message == WM_WINDOWPOSCHANGING && g_clamp_enabled.load() && IsZoomed(window) && !IsIconic(window)) {
+        auto* pos = reinterpret_cast<WINDOWPOS*>(lparam);
+        RECT current{};
+        if (pos != nullptr && GetWindowRect(window, &current) != FALSE) {
+            const bool moves = (pos->flags & SWP_NOMOVE) == 0;
+            const bool sizes = (pos->flags & SWP_NOSIZE) == 0;
+            if (moves || sizes) {
+                RECT proposed{};
+                proposed.left = moves ? pos->x : current.left;
+                proposed.top = moves ? pos->y : current.top;
+                proposed.right = proposed.left + (sizes ? pos->cx : (current.right - current.left));
+                proposed.bottom = proposed.top + (sizes ? pos->cy : (current.bottom - current.top));
+                MONITORINFO monitor{sizeof(MONITORINFO)};
+                const HMONITOR handle = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
+                if (handle != nullptr && GetMonitorInfoW(handle, &monitor) != FALSE) {
+                    const RECT work = monitor.rcWork;
+                    const bool covers = proposed.left <= work.left && proposed.top <= work.top &&
+                        proposed.right >= work.right && proposed.bottom >= work.bottom;
+                    const bool exact = proposed.left == work.left && proposed.top == work.top &&
+                        proposed.right == work.right && proposed.bottom == work.bottom;
+                    if (covers && !exact) {
+                        g_clamp_proposed[0].store(proposed.left);
+                        g_clamp_proposed[1].store(proposed.top);
+                        g_clamp_proposed[2].store(proposed.right);
+                        g_clamp_proposed[3].store(proposed.bottom);
+                        pos->x = work.left;
+                        pos->y = work.top;
+                        pos->cx = work.right - work.left;
+                        pos->cy = work.bottom - work.top;
+                        pos->flags &= ~static_cast<UINT>(SWP_NOMOVE | SWP_NOSIZE);
+                        g_clamp_forced[0].store(work.left);
+                        g_clamp_forced[1].store(work.top);
+                        g_clamp_forced[2].store(work.right);
+                        g_clamp_forced[3].store(work.bottom);
+                        g_clamp_count.fetch_add(1);
+                    }
+                }
+            }
+        }
+        // Not consumed: the original procedure still sees the (now corrected) WINDOWPOS.
+    }
+
+    // MAXFIX: while maximized, a style change must not take the frame bits away. The window is
+    // kept an overlapped window on purpose (DWM shadow, snap, animations); Compose's `resizable`
+    // flag is switched off while maximized (Main.kt) and AWT may react by clearing WS_THICKFRAME.
+    if (message == WM_STYLECHANGING && wparam == static_cast<WPARAM>(GWL_STYLE) && IsZoomed(window)) {
+        auto* styles = reinterpret_cast<STYLESTRUCT*>(lparam);
+        if (styles != nullptr) {
+            const DWORD required =
+                WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+            if ((styles->styleNew & required) != required) {
+                styles->styleNew |= required;
+                g_style_guard_count.fetch_add(1);
+            }
+        }
     }
 
     if (message == WM_NCHITTEST) {
@@ -372,6 +454,178 @@ bool send_system_command(UINT command) {
     HWND window = g_window;
     return window != nullptr && IsWindow(window) &&
         PostMessageW(window, WM_SYSCOMMAND, command, 0) != 0;
+}
+
+// ---- MAXFIX diagnostics ------------------------------------------------------------------------
+//
+// One block of text for desktop.log a moment after a maximize: every rectangle that could disagree
+// (window, client in screen coordinates, DWM's visible frame, monitor, work area), the styles, the
+// child windows, how often the clamp ran, and what is under the pointer at the screen's edges, with
+// what the window answers to WM_NCHITTEST there. Read only; nothing here changes the window.
+
+#ifndef DWMWA_EXTENDED_FRAME_BOUNDS
+#define DWMWA_EXTENDED_FRAME_BOUNDS 9
+#endif
+
+std::string narrow_ascii(const wchar_t* text) {
+    std::string out;
+    for (; text != nullptr && *text != 0; ++text) {
+        out.push_back(*text < 128 ? static_cast<char>(*text) : '?');
+    }
+    return out;
+}
+
+std::string class_name_of(HWND handle) {
+    if (handle == nullptr) return "none";
+    wchar_t buffer[96] = {};
+    GetClassNameW(handle, buffer, 95);
+    return narrow_ascii(buffer);
+}
+
+const char* hit_test_name(LRESULT code) {
+    switch (static_cast<int>(code)) {
+        case -1: return "HTTRANSPARENT";
+        case 0: return "HTNOWHERE";
+        case 1: return "HTCLIENT";
+        case 2: return "HTCAPTION";
+        case 10: return "HTLEFT";
+        case 11: return "HTRIGHT";
+        case 12: return "HTTOP";
+        case 13: return "HTTOPLEFT";
+        case 14: return "HTTOPRIGHT";
+        case 15: return "HTBOTTOM";
+        case 16: return "HTBOTTOMLEFT";
+        case 17: return "HTBOTTOMRIGHT";
+        default: return "other";
+    }
+}
+
+struct ChildDump {
+    std::string* out;
+    int count;
+};
+
+BOOL CALLBACK dump_child_window(HWND child, LPARAM param) {
+    auto* dump = reinterpret_cast<ChildDump*>(param);
+    if (dump->count >= 8) return FALSE;
+    RECT rect{};
+    GetWindowRect(child, &rect);
+    char line[320];
+    std::snprintf(
+        line, sizeof(line),
+        "child[%d] class=%s visible=%d rect(screen)=[%ld,%ld,%ld,%ld] exstyle=0x%llx\n",
+        dump->count, class_name_of(child).c_str(), IsWindowVisible(child) ? 1 : 0,
+        static_cast<long>(rect.left), static_cast<long>(rect.top),
+        static_cast<long>(rect.right), static_cast<long>(rect.bottom),
+        static_cast<unsigned long long>(GetWindowLongPtrW(child, GWL_EXSTYLE)));
+    dump->out->append(line);
+    dump->count += 1;
+    return TRUE;
+}
+
+std::string describe_window() {
+    HWND window = g_window;
+    if (window == nullptr || !IsWindow(window)) return "no native window\n";
+
+    std::string out;
+    char line[640];
+
+    RECT window_rect{}, client_rect{}, frame_rect{};
+    GetWindowRect(window, &window_rect);
+    GetClientRect(window, &client_rect);
+    POINT client_top_left{client_rect.left, client_rect.top};
+    POINT client_bottom_right{client_rect.right, client_rect.bottom};
+    ClientToScreen(window, &client_top_left);
+    ClientToScreen(window, &client_bottom_right);
+    const HRESULT frame_status = DwmGetWindowAttribute(
+        window, DWMWA_EXTENDED_FRAME_BOUNDS, &frame_rect, sizeof(frame_rect));
+    RECT work{}, monitor_rect{};
+    const bool have_monitor = work_area_of(window, &work, &monitor_rect);
+    const unsigned long long style = static_cast<unsigned long long>(GetWindowLongPtrW(window, GWL_STYLE));
+    const unsigned long long exstyle = static_cast<unsigned long long>(GetWindowLongPtrW(window, GWL_EXSTYLE));
+
+    std::snprintf(
+        line, sizeof(line),
+        "native: zoomed=%d iconic=%d dpi=%u window=[%ld,%ld,%ld,%ld] client(screen)=[%ld,%ld,%ld,%ld] "
+        "dwmFrame(hr=0x%lx)=[%ld,%ld,%ld,%ld]\n",
+        IsZoomed(window) ? 1 : 0, IsIconic(window) ? 1 : 0, static_cast<unsigned>(GetDpiForWindow(window)),
+        static_cast<long>(window_rect.left), static_cast<long>(window_rect.top),
+        static_cast<long>(window_rect.right), static_cast<long>(window_rect.bottom),
+        static_cast<long>(client_top_left.x), static_cast<long>(client_top_left.y),
+        static_cast<long>(client_bottom_right.x), static_cast<long>(client_bottom_right.y),
+        static_cast<unsigned long>(frame_status),
+        static_cast<long>(frame_rect.left), static_cast<long>(frame_rect.top),
+        static_cast<long>(frame_rect.right), static_cast<long>(frame_rect.bottom));
+    out.append(line);
+
+    std::snprintf(
+        line, sizeof(line),
+        "native: monitor=[%ld,%ld,%ld,%ld] work=[%ld,%ld,%ld,%ld] style=0x%llx exstyle=0x%llx "
+        "thickframe=%d layered=%d noRedirectionBitmap=%d\n",
+        static_cast<long>(monitor_rect.left), static_cast<long>(monitor_rect.top),
+        static_cast<long>(monitor_rect.right), static_cast<long>(monitor_rect.bottom),
+        static_cast<long>(work.left), static_cast<long>(work.top),
+        static_cast<long>(work.right), static_cast<long>(work.bottom), style, exstyle,
+        (style & WS_THICKFRAME) != 0 ? 1 : 0, (exstyle & WS_EX_LAYERED) != 0 ? 1 : 0,
+        (exstyle & 0x00200000ULL) != 0 ? 1 : 0);
+    out.append(line);
+
+    std::snprintf(
+        line, sizeof(line),
+        "native: clamp enabled=%d rewrites=%d lastProposed=[%d,%d,%d,%d] lastForced=[%d,%d,%d,%d] "
+        "styleGuardHits=%d fixAttempts=%d\n",
+        g_clamp_enabled.load() ? 1 : 0, g_clamp_count.load(),
+        g_clamp_proposed[0].load(), g_clamp_proposed[1].load(),
+        g_clamp_proposed[2].load(), g_clamp_proposed[3].load(),
+        g_clamp_forced[0].load(), g_clamp_forced[1].load(),
+        g_clamp_forced[2].load(), g_clamp_forced[3].load(),
+        g_style_guard_count.load(), g_fix_attempts.load());
+    out.append(line);
+
+    ChildDump children{&out, 0};
+    EnumChildWindows(window, dump_child_window, reinterpret_cast<LPARAM>(&children));
+
+    if (have_monitor) {
+        // Probe the outermost pixels of the work area and the next one in. WindowFromPoint is only
+        // a hint (it may or may not skip a layered pixel with alpha 0); the WM_NCHITTEST answer is
+        // what the top-level window itself says there. A window of another process under a pixel
+        // that should be ours is the "click reaches the app behind" symptom.
+        const LONG mid_x = (work.left + work.right) / 2;
+        const LONG mid_y = (work.top + work.bottom) / 2;
+        struct Probe {
+            const char* name;
+            POINT point;
+        };
+        const Probe probes[8] = {
+            {"left", {work.left, mid_y}},
+            {"left+1", {work.left + 1, mid_y}},
+            {"right", {work.right - 1, mid_y}},
+            {"right-1", {work.right - 2, mid_y}},
+            {"top", {mid_x, work.top}},
+            {"top+1", {mid_x, work.top + 1}},
+            {"bottom", {mid_x, work.bottom - 1}},
+            {"bottom-1", {mid_x, work.bottom - 2}},
+        };
+        const DWORD own_pid = GetCurrentProcessId();
+        for (const Probe& probe : probes) {
+            const HWND under = WindowFromPoint(probe.point);
+            const HWND root = under != nullptr ? GetAncestor(under, GA_ROOT) : nullptr;
+            DWORD pid = 0;
+            if (root != nullptr) GetWindowThreadProcessId(root, &pid);
+            DWORD_PTR answer = 0;
+            const LRESULT sent = SendMessageTimeoutW(
+                window, WM_NCHITTEST, 0, MAKELPARAM(probe.point.x, probe.point.y),
+                SMTO_ABORTIFHUNG, 200, &answer);
+            std::snprintf(
+                line, sizeof(line),
+                "probe %-8s (%ld,%ld): under=%s root=%s ours=%d | WM_NCHITTEST=%s\n",
+                probe.name, static_cast<long>(probe.point.x), static_cast<long>(probe.point.y),
+                class_name_of(under).c_str(), class_name_of(root).c_str(), pid == own_pid ? 1 : 0,
+                sent != 0 ? hit_test_name(static_cast<LRESULT>(answer)) : "timeout");
+            out.append(line);
+        }
+    }
+    return out;
 }
 
 // ---- Shared-mode Windows audio --------------------------------------------
@@ -1443,6 +1697,19 @@ Java_com_music_muses_desktop_DesktopWindowsFrame_nativeToggleMaximize(JNIEnv*, j
     if (window == nullptr || !IsWindow(window)) return JNI_FALSE;
     return send_system_command(IsZoomed(window) ? SC_RESTORE : SC_MAXIMIZE)
         ? JNI_TRUE : JNI_FALSE;
+}
+
+/** MAXFIX: turns the maximized-rectangle clamp on or off (off only through MUSES_NO_MAX_CLAMP). */
+JNIEXPORT void JNICALL
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeSetMaxClamp(JNIEnv*, jclass, jboolean enabled) {
+    g_clamp_enabled.store(enabled == JNI_TRUE);
+}
+
+/** MAXFIX: rectangles, styles, child windows and edge probes as text, for desktop.log. */
+JNIEXPORT jstring JNICALL
+Java_com_music_muses_desktop_DesktopWindowsFrame_nativeDescribe(JNIEnv* env, jclass) {
+    const std::string text = describe_window();
+    return env->NewStringUTF(text.c_str());
 }
 
 JNIEXPORT jintArray JNICALL
