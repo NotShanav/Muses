@@ -3,7 +3,7 @@ package com.music.muses.desktop
 import androidx.compose.ui.window.WindowState
 import java.awt.Component
 import java.awt.Container
-import java.awt.Frame
+import javax.swing.JFrame
 
 /**
  * MAXFIX: what the window looks like a moment after it was maximized, in desktop.log, so a failed
@@ -16,7 +16,7 @@ import java.awt.Frame
  */
 internal object DesktopMaximizeDiagnostics {
 
-    fun log(window: Frame, state: WindowState, label: String) {
+    fun log(window: JFrame, state: WindowState, label: String) {
         runCatching {
             val scale = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
             val insets = window.insets
