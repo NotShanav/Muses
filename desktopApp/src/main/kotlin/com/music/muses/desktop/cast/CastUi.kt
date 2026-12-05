@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +44,10 @@ import com.music.muses.ui.player.CastUi
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -113,6 +116,39 @@ internal object DesktopCastHub {
         }
     }
 
+    @Volatile private var pickerIsOpen: Boolean = false
+    private var warmJob: Job? = null
+
+    /**
+     * Starts searching a little before the picker opens (the menu that leads to it just opened), so the
+     * device is often already listed when the picker appears. Stops by itself after 30 seconds unless
+     * the picker is open by then.
+     */
+    @Synchronized
+    fun warmUp() {
+        if (!DesktopCastSettings.enabled.value || pickerIsOpen) return
+        discovery.start()
+        warmJob?.cancel()
+        warmJob = scope.launch {
+            delay(30_000L)
+            if (!pickerIsOpen) discovery.stop()
+        }
+    }
+
+    @Synchronized
+    fun pickerOpened() {
+        pickerIsOpen = true
+        warmJob?.cancel()
+        discovery.start() // does nothing if the warm-up already started it
+    }
+
+    @Synchronized
+    fun pickerClosed() {
+        pickerIsOpen = false
+        warmJob?.cancel()
+        discovery.stop()
+    }
+
     fun start(device: CastDevice) {
         controller?.startCasting(device)
     }
@@ -145,6 +181,7 @@ internal fun DesktopCastMenuItem(onOpen: () -> Unit) {
     if (!enabled) return
     val status: CastControllerState by DesktopCastHub.status.collectAsState()
     val casting: Boolean = status.casting
+    LaunchedEffect(Unit) { DesktopCastHub.warmUp() }
     DropdownMenuItem(
         text = { Text(if (casting) "Casting to ${status.device?.name ?: "device"}" else "Cast to device…") },
         leadingIcon = {
@@ -167,8 +204,8 @@ internal fun DesktopCastMenuItem(onOpen: () -> Unit) {
 @Composable
 internal fun CastPickerDialog(onDismiss: () -> Unit) {
     DisposableEffect(Unit) {
-        DesktopCastHub.discovery.start()
-        onDispose { DesktopCastHub.discovery.stop() }
+        DesktopCastHub.pickerOpened()
+        onDispose { DesktopCastHub.pickerClosed() }
     }
     val devices: List<CastDevice> by DesktopCastHub.discovery.devices.collectAsState()
     val status: CastControllerState by DesktopCastHub.status.collectAsState()

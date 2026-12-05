@@ -165,15 +165,14 @@ class RawMdnsCastDiscovery(
         }
     }
 
-    /** When round [round] is due, in milliseconds after the start: 0, 1, 3 and 7 seconds, then every 10. */
+    /**
+     * When round [round] is due, in milliseconds after the start. Dense at first (Wi-Fi adapters often
+     * miss a multicast packet or two while they save power), then every 5 seconds.
+     */
     private fun queryTime(round: Int): Long {
-        return when (round) {
-            0 -> 0L
-            1 -> 1000L
-            2 -> 3000L
-            3 -> 7000L
-            else -> 7000L + (round - 3).toLong() * 10000L
-        }
+        val early: LongArray = longArrayOf(0L, 400L, 900L, 1700L, 2800L, 4200L, 6000L, 8500L, 12000L, 16000L)
+        if (round < early.size) return early[round]
+        return early[early.size - 1] + (round - early.size + 1).toLong() * 5000L
     }
 
     private fun sendMainQueries(senders: List<Sender>, listener: DatagramChannel?, round: Int) {

@@ -94,7 +94,7 @@ internal class CastMdnsCollector(private val diagnostics: CastDiagnostics) {
             if (built.containsKey(key)) continue
             val last: Long = lastAsked[key] ?: 0L
             val count: Int = askCount[key] ?: 0
-            if (count >= 5 || nowMs - last < 1500L) continue
+            if (count >= 8 || nowMs - last < 700L) continue
             val needSrv: Boolean = !srvTarget.containsKey(key)
             val needTxt: Boolean = !txtByInstance.containsKey(key)
             val target: String? = srvTarget[key]

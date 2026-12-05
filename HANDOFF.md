@@ -501,3 +501,10 @@ Push, read the compile log, try export then import twice and check the second sa
 **Files:** `desktopApp/build.gradle.kts` (one line plus a comment).
 **Not fixed / unknown:** raw mDNS still got 0 replies, even though its query sockets and the 5353 group join succeeded. Firewall allow rules for `Muses.exe` exist and no block rule does. Next checks: Wi-Fi network profile (Private or Public), firewall off test, `netstat -ano -p UDP | findstr 5353`.
 **Exact next step:** reinstall the new MSI, open the picker, send the log.
+
+## P22-fix5 Cast discovery speed-up (NOT compiled, tests NOT run)
+**Did:** discovery worked but took about a minute to list the device. The raw mDNS query rounds were at 0, 1, 3, 7 s, then every 10 s; if the first few multicast packets are lost (Wi-Fi power save) the next chance was seconds away. Now rounds go at 0, 0.4, 0.9, 1.7, 2.8, 4.2, 6, 8.5, 12, 16 s, then every 5 s. The collector's follow-up questions (SRV/TXT/A) now retry after 0.7 s (was 1.5 s) up to 8 times (was 5).
+**Files:** `cast/CastRawMdnsDiscovery.kt` (`queryTime`), `cast/CastMdnsCollector.kt` (one condition), `cast/CastUi.kt` (warm-up), `HANDOFF.md`.
+**Also did (pre-warm):** `DesktopCastHub.warmUp()` starts the scan when the mini-player "more" menu composes its Cast item (a few seconds before the picker), stops itself after 30 s unless the picker opened; `pickerOpened()`/`pickerClosed()` replace the direct start/stop in `CastPickerDialog`. No `DesktopApp.kt` change. **Deferred:** warming from the full player output drawer (shared UI, no hook) and showing last-known devices at once.
+**Unsure:** I do not know whether the minute was discovery or connecting/starting playback; only discovery was changed.
+**Exact next step:** push, reinstall, time the picker. Send the Details log if it is still slow (the timestamps show when each device first appeared).
