@@ -38,6 +38,7 @@ import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.painterResource
 
 fun main(args: Array<String>) {
+    DesktopBootSession.markMainStart() // BOOT B2 hook: timing base for the boot[ log lines
     // One-time copy of settings, login and data from the app's former name; must run first.
     DesktopLegacyMigration.run()
     // AUDIO FIX: reports a frozen UI thread (all stacks into desktop.log) for the next debugging round.
@@ -262,7 +263,7 @@ private fun desktopApplication() = application {
                     },
                 ),
             ) {
-                MusesDesktopApp()
+                DesktopBootHost { MusesDesktopApp() } // BOOT B2 hook
             }
         }
     }

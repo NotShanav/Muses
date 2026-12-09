@@ -7272,6 +7272,9 @@ private fun DesktopSettingsScreen(
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
                     )
                 }
+                SettingsGroup(DesktopStrings["settings_experimental_boot", "Startup animation"]) { // BOOT B4 hook
+                    DesktopBootSettingsRows(rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) })
+                }
                 SettingsGroup(DesktopStrings["settings_experimental_cast", "Cast (experimental)"]) { // CAST P21 hook
                     com.music.muses.desktop.cast.DesktopCastSettingsRows(
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
