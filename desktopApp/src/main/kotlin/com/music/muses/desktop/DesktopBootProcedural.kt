@@ -35,7 +35,8 @@ internal object BootProceduralMath {
 
     /** Horizontal position 0..1 of note `n` (of `notes`) at time `t`: they drift left to right and wrap. */
     fun noteX(n: Int, notes: Int, t: Float): Float {
-        val base: Float = if (notes <= 0) 0f else n.toFloat() / notes.toFloat()
+        if (notes <= 0) return 0f // BOOT fix: no notes, nothing drifts (the test expects 0)
+        val base: Float = n.toFloat() / notes.toFloat()
         val moved: Float = base + t * 0.35f
         return moved - kotlin.math.floor(moved)
     }

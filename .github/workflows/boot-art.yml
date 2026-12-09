@@ -1,0 +1,86 @@
+name: Boot art
+
+# Fetches the start-up animation pictures on GitHub's machines (nothing to install on your PC) and commits them.
+# Run it from the Actions tab: "Boot art" > "Run workflow". It takes roughly 10-25 minutes.
+# After it finishes, open docs/boot_art_contact_sheet.jpg in the repo. Every picture has a number. To remove weak
+# ones, run the workflow again and type their numbers in "drop" (for example: 3, 7, 12). It deletes those and
+# fills the gaps with new pictures.
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'How many pictures the app should have'
+        required: true
+        default: '48'
+      drop:
+        description: 'Numbers from the contact sheet to remove first (comma separated, optional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    name: Fetch pictures
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install requests and pillow
+        run: pip install requests pillow
+
+      - name: Remove the pictures you dropped
+        if: ${{ inputs.drop != '' }}
+        env:
+          DROP: ${{ inputs.drop }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          art = Path("desktopApp/src/main/resources/boot/art")
+          manifest = art / "manifest.txt"
+          rows = [l.split("|")[0] for l in manifest.read_text(encoding="utf-8").splitlines()
+                  if l.strip() and not l.startswith("#")]
+          for n in sorted({int(x) for x in re.findall(r"\d+", os.environ["DROP"])}):
+              if 1 <= n <= len(rows):
+                  f = art / rows[n - 1]
+                  print("dropping", n, rows[n - 1])
+                  f.unlink(missing_ok=True)
+              else:
+                  print("no picture number", n)
+          PY
+
+      - name: Fetch pictures
+        run: python scripts/boot_art_fetch.py --count "${{ inputs.count }}"
+
+      - name: Move the contact sheet out of the app's resources
+        run: |
+          mkdir -p docs
+          if [ -f desktopApp/src/main/resources/boot/art/contact_sheet.jpg ]; then
+            mv -f desktopApp/src/main/resources/boot/art/contact_sheet.jpg docs/boot_art_contact_sheet.jpg
+          fi
+
+      - name: Keep a copy of the contact sheet as a download
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-art-contact-sheet
+          path: docs/boot_art_contact_sheet.jpg
+          if-no-files-found: warn
+
+      - name: Commit the pictures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add desktopApp/src/main/resources/boot/art docs/third_party/BOOT_ART_CREDITS.md docs/boot_art_contact_sheet.jpg
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+          else
+            git commit -m "Boot art: pictures for the start-up animation"
+            git push
+          fi

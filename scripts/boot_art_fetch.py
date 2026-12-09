@@ -21,6 +21,7 @@ domain), Wikimedia Commons (only files marked public domain or CC0). Nothing is 
 import argparse
 import hashlib
 import io
+import random
 import re
 import sys
 import time
@@ -55,6 +56,10 @@ QUERIES = [
     "portrait of a musician", "woman playing", "dance", "jazz", "folk music", "village dance", "serenade",
     "gramophone", "banjo", "accordion", "bagpipe", "tambourine", "wedding procession", "lyre", "kora", "sitar",
 ]
+
+# Fixed shuffle: the list above is grouped (11 instrument phrases first), and the run stops at --count, so an
+# unshuffled run would fill up with instruments only. Same seed = same order every time.
+random.Random(7).shuffle(QUERIES)
 
 HEADERS = {"User-Agent": "MusesBootArt/1.0 (open-access picture fetch; contact via the Muses repo)"}
 session = requests.Session()
