@@ -82,7 +82,7 @@ internal object BootProcedural {
         }
         // two light reflections turning with the record
         val angle: Float = t * 220f
-        rotate(angle, centre) {
+        s.rotate(angle, centre) {
             s.drawArc(
                 brush = Brush.sweepGradient(listOf(Color.Transparent, BootPalette.pink.copy(alpha = 0.35f), Color.Transparent), centre),
                 startAngle = -20f,
@@ -143,7 +143,7 @@ internal object BootProcedural {
             val y: Float = top + gap * (slot / 2f) - gap * 0.5f
             val head = Size(gap * 1.5f, gap * 1.1f)
             val colour: Color = warm[n % 3]
-            rotate(-20f, Offset(x, y)) {
+            s.rotate(-20f, Offset(x, y)) {
                 s.drawOval(colour, Offset(x - head.width / 2f, y - head.height / 2f), head)
             }
             s.drawLine(colour, Offset(x + head.width * 0.45f, y), Offset(x + head.width * 0.45f, y - gap * 3.4f), strokeWidth = 3f)

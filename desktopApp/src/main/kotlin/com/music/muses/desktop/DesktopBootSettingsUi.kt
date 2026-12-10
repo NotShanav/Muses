@@ -30,7 +30,7 @@ internal fun bootModeLabel(mode: BootPlayMode): String = when (mode) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun DesktopBootSettingsRows(rowVisible: (String, String) -> Boolean) {
+internal fun DesktopBootSettingsRows(rowVisible: @Composable (String, String) -> Boolean) {
     val title = "Startup animation (experimental)"
     val subtitle = "A short animation of ribbons and pictures while Muses starts, ending in the Muses icon. " +
         "Off by default. After restart means the first start after the PC itself restarted."

@@ -145,7 +145,7 @@ private fun DrawScope.drawBootAssembly(progress: Float, size: Size) {
         withTransform({
             translate(left = s.fromX * w * rest, top = s.fromY * h * rest)
             rotate(degrees = s.degrees * rest, pivot = centre)
-            scale(scale = lerp(s.startScale, 1f, t), pivot = centre)
+            scale(scaleX = lerp(s.startScale, 1f, t), scaleY = lerp(s.startScale, 1f, t), pivot = centre)
         }) {
             drawPath(path, brushFor(piece, fit), alpha = alpha)
             if (piece == BootLogoPiece.RIBBON) {
