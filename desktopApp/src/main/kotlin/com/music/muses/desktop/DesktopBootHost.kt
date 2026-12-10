@@ -118,9 +118,8 @@ private fun decideStartup(shownNow: Boolean): BootRun? {
 }
 
 /**
- * Wraps the app. While a run is on, an opaque boot screen covers it. The app is composed after about two frames of
- * boot screen (its first composition is heavy and blocks the UI thread, so the animation hitches once there; the
- * log says how long). Without a run the app is composed at once, in the same place in the tree.
+ * Wraps the app. While a run is on, an opaque boot screen covers it. At start-up the app is composed only after the
+ * animation has played, while the finished logo is held (its first composition blocks the UI thread). Without a run the app is composed at once, in the same place in the tree.
  */
 @Composable
 internal fun DesktopBootHost(content: @Composable () -> Unit) {
@@ -131,14 +130,15 @@ internal fun DesktopBootHost(content: @Composable () -> Unit) {
     var run: BootRun? by remember { mutableStateOf(startup) }
     var appComposed: Boolean by remember { mutableStateOf(startup == null) }
     var previewCount: Int by remember { mutableIntStateOf(1) }
+    var appWanted: Boolean by remember { mutableStateOf(false) }
 
-    // The app behind the boot screen: compose it after two frames, then say "ready" once its first frame is drawn.
+    // The app behind the boot screen: compose it when the animation asks, then say "ready" once it has drawn.
     LaunchedEffect(Unit) {
         if (appComposed) {
             DesktopBootSignal.markReady()
         } else {
-            withFrameNanos { it }
-            withFrameNanos { it }
+            // Nothing of the app is built until the animation has played: building it blocks the UI thread.
+            snapshotFlow { appWanted }.first { it }
             val composeStart: Long = System.nanoTime()
             bootLog("compose] app composition starts ${(composeStart - hostStartNanos) / 1_000_000L}ms after the host")
             appComposed = true
@@ -180,6 +180,7 @@ internal fun DesktopBootHost(content: @Composable () -> Unit) {
             key(current.id) {
                 BootOverlay(
                     preview = current.preview,
+                    onNeedApp = { appWanted = true },
                     onFinished = {
                         if (run?.id == current.id) run = null
                         if (!current.preview) DesktopBootSession.finished = true
@@ -198,7 +199,7 @@ private fun smooth(t: Float): Float {
 }
 
 @Composable
-private fun BootOverlay(preview: Boolean, onFinished: () -> Unit) {
+private fun BootOverlay(preview: Boolean, onNeedApp: () -> Unit, onFinished: () -> Unit) {
     val reduceState by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     var elapsedMs: Long by remember { mutableLongStateOf(0L) }
     var sceneIndexNow: Int by remember { mutableIntStateOf(0) }
@@ -209,8 +210,6 @@ private fun BootOverlay(preview: Boolean, onFinished: () -> Unit) {
     val sceneCount: Int = remember { runCatching { DesktopBootScenes.sceneCount() }.getOrDefault(0) }
     val loaded: MutableSet<Int> = remember { HashSet<Int>() }
     val state: BootOverlayFlags = remember { BootOverlayFlags() }
-    // At start-up the clock waits for the app to finish loading; a preview starts at once.
-    var playing: Boolean by remember { mutableStateOf(preview) }
 
     val frame: BootFrame = BootTimeline.frameFor(reduceState, elapsedMs, readyAtMs, skipAtMs)
 
@@ -223,23 +222,18 @@ private fun BootOverlay(preview: Boolean, onFinished: () -> Unit) {
 
     // The clock: one step per frame. Also notices ready, the timeout and the end.
     LaunchedEffect(Unit) {
-        withFrameNanos { it }
+        var last: Long = withFrameNanos { it }
         runCatching { focus.requestFocus() }
-        if (!preview) {
-            // Loading the app blocks the UI thread, so only a still logo is on screen until it is over.
-            withTimeoutOrNull(BootTimeline.TIMEOUT_MS) { DesktopBootSignal.ready.first { it } }
-            awaitSmoothFrames()
-            playing = true
-        }
-        val first: Long = withFrameNanos { it }
-        var last: Long = first
+        var played = 0L
+        var appLoaded: Boolean = preview
         var frames = 0
         var maxGap = 0L
         var slow = 0
         while (true) {
             val now: Long = withFrameNanos { it }
-            val ms: Long = (now - first) / 1_000_000L
             val gap: Long = (now - last) / 1_000_000L
+            // A stalled frame pauses the animation instead of jumping over part of it.
+            val ms: Long = played + minOf(gap, MAX_STEP_MS)
             last = now
             frames += 1
             if (gap > maxGap) maxGap = gap
@@ -247,7 +241,6 @@ private fun BootOverlay(preview: Boolean, onFinished: () -> Unit) {
                 slow += 1
                 if (slow <= 8) bootLog("hitch] frame gap ${gap}ms at +${ms}ms (scene ${sceneIndexNow})")
             }
-            // The app is already loaded here, so start-up follows the same timeline as the preview.
             if (readyAtMs == null) {
                 if (reduceState && !preview) {
                     readyAtMs = ms
@@ -256,6 +249,16 @@ private fun BootOverlay(preview: Boolean, onFinished: () -> Unit) {
                 }
             }
             val f: BootFrame = BootTimeline.frameFor(reduceState, ms, readyAtMs, skipAtMs)
+            if (!appLoaded && (f.phase == BootPhase.EXIT || f.phase == BootPhase.DONE)) {
+                // Hold the finished logo while the app is built, then fade to it.
+                onNeedApp()
+                withTimeoutOrNull(BootTimeline.TIMEOUT_MS) { DesktopBootSignal.ready.first { it } }
+                awaitSmoothFrames()
+                appLoaded = true
+                last = withFrameNanos { it }
+                continue
+            }
+            played = ms
             sceneIndexNow = f.sceneIndex
             elapsedMs = ms
             if (f.phase == BootPhase.DONE) {
@@ -330,7 +333,7 @@ private fun BootOverlay(preview: Boolean, onFinished: () -> Unit) {
             },
     ) {
         val reduce: Boolean = reduceState
-        if (!reduce && playing) {
+        if (!reduce) {
             if (sceneAlpha > 0f) {
                 Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneAlpha }) {
                     if (sceneCount > 0) {
@@ -352,10 +355,10 @@ private fun BootOverlay(preview: Boolean, onFinished: () -> Unit) {
         }
         val logoSide: Dp = (minOf(maxWidth, maxHeight) * 0.5f).coerceIn(140.dp, 420.dp)
         val exitScale: Float = 1f + 0.08f * smooth(frame.exitT)
-        val logoAlpha: Float = if (reduce && playing) BootTimeline.reducedFadeIn(elapsedMs) else 1f
-        if (!playing || frame.assemblyT > 0f) {
+        val logoAlpha: Float = if (reduce) BootTimeline.reducedFadeIn(elapsedMs) else 1f
+        if (frame.assemblyT > 0f) {
             BootIconAssembly(
-                progress = if (playing) frame.assemblyT else 1f,
+                progress = frame.assemblyT,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(logoSide)
@@ -382,6 +385,7 @@ private suspend fun awaitSmoothFrames() {
     bootLog("settle] waited ${(last - start) / 1_000_000L}ms for smooth frames")
 }
 
+private const val MAX_STEP_MS = 34L
 private const val SMOOTH_FRAMES = 20
 private const val SMOOTH_GAP_NANOS = 40_000_000L
 private const val SETTLE_LIMIT_NANOS = 5_000_000_000L
