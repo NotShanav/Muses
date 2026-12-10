@@ -576,3 +576,7 @@ Push, read the compile log, try export then import twice and check the second sa
 **Unsure (compiler only):** `Brush.sweepGradient(List<Color>, Offset)`, `DrawScope.rotate(angle, pivot) {}` used with an outer `s.` receiver, `drawArc(brush, ...)`, `Optional.flatMap` on `ProcessHandle.info().startInstant()`, `desktopChipColors()` visibility. Look is unchecked on screen; the five scenes are the first thing to tune. Note the `rotate` blocks call `s.draw...` and not the lambda receiver on purpose (same object).
 **Deferred:** B5 (native splash, earlier window). Preview from the tray. Scenes tied to themes (instruments, art...) are only the pictures from B3 for now.
 **Exact next step:** Owner: run `python scripts/boot_art_fetch.py`, review the contact sheet, merge the four parcels (`Main.kt` from B2, `DesktopApp.kt` from B4, `HANDOFF.md` last), push, send the compile log. Then Settings > Experimental > Startup animation > Always > Preview animation, and send the `boot[` lines of `desktop.log`.
+
+## Open maximized
+
+- Main.kt: the window maximizes once at launch (after the native frame install). Skipped in side panel mode. Not compiled.

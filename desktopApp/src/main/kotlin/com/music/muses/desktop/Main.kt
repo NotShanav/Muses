@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -112,6 +113,8 @@ private fun desktopApplication() = application {
     // Rebuilding the Window gives it a new native peer and a new Skia surface; the player, the queue
     // and the audio engine live outside the composition, so playback carries on through it.
     var windowEpoch by remember { mutableIntStateOf(0) }
+    // The app opens maximized, once per launch: a rebuilt window must not undo the user's restore.
+    var openedMaximized by remember { mutableStateOf(false) }
     // 360 T1: the native frame's maximize is authoritative; only push a placement Compose does not
     // already have, and never touch the size.
     LaunchedEffect(placement) {
@@ -207,6 +210,25 @@ private fun desktopApplication() = application {
             }
             if (DesktopPlatform.isWindows && DesktopWindowsFrame.install("Muses")) {
                 DesktopWindowBackdrop.apply()
+            }
+            // After the opening size and the native frame: restoring goes back to that size, and
+            // the maximize stops at the taskbar.
+            if (!openedMaximized) {
+                openedMaximized = true
+                if (!DesktopEdgePanel.isPanelMode && state.placement == WindowPlacement.Floating &&
+                    !DesktopWindowsFrame.toggleMaximize()
+                ) {
+                    // No native frame: give AWT the work area first, as the caption button does.
+                    val screen = composeWindow.graphicsConfiguration.bounds
+                    val insets = Toolkit.getDefaultToolkit().getScreenInsets(composeWindow.graphicsConfiguration)
+                    composeWindow.maximizedBounds = Rectangle(
+                        screen.x + insets.left,
+                        screen.y + insets.top,
+                        screen.width - insets.left - insets.right,
+                        screen.height - insets.top - insets.bottom,
+                    )
+                    DesktopWindowMode.toggleMaximized()
+                }
             }
             // Follows rotation, scaling and monitor changes from here on; returns only when the
             // window has to be rebuilt.
