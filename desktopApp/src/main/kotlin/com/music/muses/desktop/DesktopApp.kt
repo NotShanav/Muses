@@ -7237,8 +7237,17 @@ private fun DesktopSettingsScreen(
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                     )
                 }
-                SettingsGroup(DesktopStrings["settings_experimental_art", "Artwork transition"]) {
-                    val artExperimentCfg by DesktopAdvancedAppearance.config.collectAsState()
+                // SETTINGS FOLD hook: each feature is a drop-down with an Enabled / Disabled tag (closed by default).
+                val artExperimentCfg by DesktopAdvancedAppearance.config.collectAsState()
+                val budsOn by DesktopBudsSettings.enabled.collectAsState()
+                val webOn by DesktopWebSettings.enabled.collectAsState()
+                val edgeOn = DesktopEdgeSettings.values.collectAsState().value.enabled
+                val bootOn = DesktopBootSettings.mode.collectAsState().value != BootPlayMode.NEVER
+                val castOn by com.music.muses.desktop.cast.DesktopCastSettings.enabled.collectAsState()
+                SettingsGroup(
+                    DesktopStrings["settings_experimental_art", "Artwork transition"],
+                    foldEnabled = artExperimentCfg.artTransitionMode != DesktopArtTransitionMode.OFF,
+                ) {
                     SettingsToggle(
                         "Artwork snap transition (experimental)",
                         "Artwork turns to particles and flies into the player pill when you start a song. Off stops it completely; the mode (every click or only on change) is in the player pill settings.",
@@ -7249,14 +7258,14 @@ private fun DesktopSettingsScreen(
                         }
                     }
                 }
-                SettingsGroup(DesktopStrings["settings_experimental_earbuds", "Earbuds"]) {
+                SettingsGroup(DesktopStrings["settings_experimental_earbuds", "Earbuds"], foldEnabled = budsOn) {
                     // BUDS B3 hook: earbuds (experimental) rows.
                     DesktopBudsSettingsRows(
                         rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
                     )
                 }
-                SettingsGroup(DesktopStrings["settings_experimental_web", "Muses Web"]) {
+                SettingsGroup(DesktopStrings["settings_experimental_web", "Muses Web"], foldEnabled = webOn) {
                     // WEB 1 hook: Muses Web (experimental) rows.
                     DesktopWebSettingsRows(
                         rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
@@ -7265,17 +7274,20 @@ private fun DesktopSettingsScreen(
                         searching = LocalSettingsQuery.current.isNotBlank(),
                     )
                 }
-                SettingsGroup(DesktopStrings["settings_experimental_edge", "Side panel"]) {
+                SettingsGroup(DesktopStrings["settings_experimental_edge", "Side panel"], foldEnabled = edgeOn) {
                     // EDGE 3 hook: Side panel (experimental) rows.
                     DesktopEdgeSettingsRows(
                         rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
                     )
                 }
-                SettingsGroup(DesktopStrings["settings_experimental_boot", "Startup animation"]) { // BOOT B4 hook
-                    DesktopBootSettingsRows(rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) })
+                SettingsGroup(DesktopStrings["settings_experimental_boot", "Startup animation"], foldEnabled = bootOn) { // BOOT B4 hook
+                    DesktopBootSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) }, // BOOT IMG hook
+                    )
                 }
-                SettingsGroup(DesktopStrings["settings_experimental_cast", "Cast (experimental)"]) { // CAST P21 hook
+                SettingsGroup(DesktopStrings["settings_experimental_cast", "Cast (experimental)"], foldEnabled = castOn) { // CAST P21 hook
                     com.music.muses.desktop.cast.DesktopCastSettingsRows(
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
                     )
@@ -9151,9 +9163,12 @@ private fun DesktopEmptyPage(icon: androidx.compose.ui.graphics.vector.ImageVect
     }
 }
 
-/** A titled block of settings rows. */
+/**
+ * A titled block of settings rows. With [foldEnabled] set (Experimental features) the title becomes a drop-down header:
+ * an Enabled / Disabled tag and a chevron; the rows show only while it is open (searching always shows them).
+ */
 @Composable
-private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+private fun SettingsGroup(title: String, foldEnabled: Boolean? = null, content: @Composable () -> Unit) {
     val query = LocalSettingsQuery.current
     // A group whose own name matches shows whole; otherwise only its matching rows do, and the
     // heading goes with them when none are left.
@@ -9168,8 +9183,11 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
     }
     // The gap belongs to the group, not to the list: as list spacing, every filtered-out group
     // still left its 18dp behind and the surviving ones sat under a band of empty space.
-    Column(if (visible) Modifier.padding(bottom = 20.dp) else Modifier) {
-        if (visible) {
+    // SETTINGS FOLD hook: drop-down groups start closed; a search opens them so matches are seen.
+    var foldOpen: Boolean by remember { mutableStateOf(false) }
+    val showRows: Boolean = foldEnabled == null || foldOpen || query.isNotBlank()
+    Column(if (visible) Modifier.padding(bottom = if (foldEnabled == null) 20.dp else 10.dp) else Modifier) {
+        if (visible && foldEnabled == null) {
             Text(
                 title.uppercase(),
                 color = DesktopSecondary,
@@ -9178,14 +9196,59 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
                 modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
             )
         }
-        Column {
-            CompositionLocalProvider(
-                LocalSettingsQuery provides if (wholeGroup) "" else query,
-                LocalSettingsMatches provides matched,
-            ) {
-                content()
+        if (visible && foldEnabled != null) {
+            SettingsFoldHeader(title, foldEnabled, showRows) { foldOpen = !foldOpen }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showRows,
+            enter = androidx.compose.animation.expandVertically() + fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + fadeOut(),
+        ) {
+            Column {
+                CompositionLocalProvider(
+                    LocalSettingsQuery provides if (wholeGroup) "" else query,
+                    LocalSettingsMatches provides matched,
+                ) {
+                    content()
+                }
             }
         }
+    }
+}
+
+/** The header of a drop-down settings group: title, an Enabled / Disabled tag, and a chevron. */
+@Composable
+private fun SettingsFoldHeader(title: String, enabled: Boolean, open: Boolean, onToggle: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.06f), shape)
+            .desktopRowClickable(onClick = onToggle)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        val tagShape = RoundedCornerShape(50)
+        Text(
+            if (enabled) DesktopStrings["settings_tag_enabled", "Enabled"] else DesktopStrings["settings_tag_disabled", "Disabled"],
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) DesktopAccent else DesktopSecondary,
+            modifier = Modifier
+                .background(
+                    if (enabled) DesktopAccent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+                    tagShape,
+                )
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Icon(
+            if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            if (open) "Collapse" else "Expand",
+            tint = DesktopSecondary,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

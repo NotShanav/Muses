@@ -207,7 +207,7 @@ private fun BootOverlay(preview: Boolean, onNeedApp: () -> Unit, onFinished: () 
     var skipAtMs: Long? by remember { mutableStateOf(null) }
     var size: IntSize by remember { mutableStateOf(IntSize.Zero) }
     val focus: FocusRequester = remember { FocusRequester() }
-    val sceneCount: Int = remember { runCatching { DesktopBootScenes.sceneCount() }.getOrDefault(0) }
+    val sceneCount: Int = remember { runCatching { DesktopBootScenes.beginRun(); DesktopBootScenes.sceneCount() }.getOrDefault(0) } // BOOT IMG hook: pictures and random order are chosen per run
     val loaded: MutableSet<Int> = remember { HashSet<Int>() }
     val state: BootOverlayFlags = remember { BootOverlayFlags() }
 
@@ -269,7 +269,7 @@ private fun BootOverlay(preview: Boolean, onNeedApp: () -> Unit, onFinished: () 
         }
     }
 
-    // Art and scenes are prepared a little ahead (current + next two), older ones are released.
+    // Art and scenes are prepared a little ahead (current + next three), older ones are released.
     LaunchedEffect(Unit) {
         snapshotFlow { BootWant(sceneIndexNow, size.width, size.height) }.collect { want ->
             if (sceneCount <= 0 || want.width <= 0 || want.height <= 0 || state.disposed) return@collect
@@ -277,6 +277,7 @@ private fun BootOverlay(preview: Boolean, onNeedApp: () -> Unit, onFinished: () 
                 want.sceneIndex % sceneCount,
                 (want.sceneIndex + 1) % sceneCount,
                 (want.sceneIndex + 2) % sceneCount,
+                (want.sceneIndex + 3) % sceneCount, // BOOT IMG: one more ahead (BootArtLayout.MAX_LIVE = 4)
             )
             val stale: List<Int> = loaded.filter { !desired.contains(it) }
             for (index in stale) {

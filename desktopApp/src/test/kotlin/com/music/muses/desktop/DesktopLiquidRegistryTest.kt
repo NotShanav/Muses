@@ -120,4 +120,12 @@ class DesktopLiquidRegistryTest {
         assertEquals(52f, DesktopLiquidClip.inflate(group, listOf(group, selector), 52f))
         assertEquals(1f, DesktopLiquidClip.inflate(selector, listOf(group, selector), 52f))
     }
+
+    @Test
+    fun skinClippedPiecesGetRoundedCorners() {
+        assertTrue(DesktopLiquidClip.roundsCorners(1f))
+        assertTrue(DesktopLiquidClip.roundsCorners(2f))
+        assertFalse(DesktopLiquidClip.roundsCorners(6f))
+        assertFalse(DesktopLiquidClip.roundsCorners(52f))
+    }
 }

@@ -9,7 +9,12 @@ internal data class BootArtEntry(
     val title: String,
     val focalX: Float,
     val focalY: Float,
-)
+    /** Null = bundled resource `boot/art/<file>`; otherwise a picture the user put in their own folder (BOOT IMG). */
+    val path: java.nio.file.Path? = null,
+) {
+    /** Same picture, same key (a bundled name or the full path of a user picture). */
+    val key: String get() = path?.toString() ?: file
+}
 
 /** The part of the picture to show, in picture pixels. */
 internal data class BootArtSource(val left: Int, val top: Int, val width: Int, val height: Int)
@@ -23,9 +28,8 @@ internal object BootArtLayout {
     /** Decode a little larger than the window so the zoom stays sharp. */
     const val DECODE_HEADROOM: Float = 1.12f
 
-    const val MAX_LIVE: Int = 3
-
-    private val extensions: List<String> = listOf(".webp", ".jpg", ".jpeg", ".png")
+    /** Current scene plus three ahead (BOOT IMG: was 3), so fast beats near the end never meet an undecoded picture. */
+    const val MAX_LIVE: Int = 4
 
     /**
      * Format: `file|title|credit|licence|page|focalX|focalY`. Only the first column is required.
@@ -39,8 +43,7 @@ internal object BootArtLayout {
             val cells: List<String> = line.split("|").map { it.trim() }
             val file: String = cells[0]
             if (file.isEmpty() || file.contains("/") || file.contains("\\") || file.contains("..")) continue
-            val lower: String = file.lowercase()
-            if (extensions.none { lower.endsWith(it) }) continue
+            if (!BootImageRules.isImageName(file)) continue
             val title: String = if (cells.size > 1 && cells[1].isNotEmpty()) cells[1] else file
             val fx: Float = cells.getOrNull(5)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.5f
             val fy: Float = cells.getOrNull(6)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.5f

@@ -580,3 +580,22 @@ Push, read the compile log, try export then import twice and check the second sa
 ## Open maximized
 
 - Main.kt: the window maximizes once at launch (after the native frame install). Skipped in side panel mode. Not compiled.
+
+## IMG Boot pictures from your folder, random order, drop-down Experimental groups (NOT compiled, tests NOT run)
+**Did:** (1) Startup animation can use your own pictures: Settings > Experimental > Startup animation > "Animation pictures" = Built-in (default, the bundled ones) / My images / Both, with "Open images folder" and "Rescan folder". Folder: `%LOCALAPPDATA%\Muses\boot-images`. 10 to 80 pictures are used; with fewer than 10 the built-in ones are used and the status line says so; with more than 80, 80 are drawn at random (first 80 by name when Random order is off). (2) "Random order" switch (on by default): pictures and procedural scenes are shuffled on every run and the first picture never repeats the last run's. (3) Every Experimental group is a drop-down with an Enabled / Disabled tag and a chevron, closed by default; a search opens them.
+**Files (new):** `DesktopBootImages.kt` (`BootImageSource`, `BootImageRules`, `BootExif`, `DesktopBootImages`), test `DesktopBootImagesTest.kt` (16 pure tests). **Edited:** `DesktopBootArt.kt`, `DesktopBootArtLayout.kt`, `DesktopBootScenes.kt`, `DesktopBootSettingsUi.kt`, `DesktopBootHost.kt` (2 lines, `// BOOT IMG hook`), `DesktopApp.kt` (`// SETTINGS FOLD hook`: `SettingsGroup` got `foldEnabled`, new `SettingsFoldHeader`, the six Experimental groups pass their state; Startup animation group passes `toggle`). **Deleted:** none.
+**Decisions:**
+- Formats: JPG/JPEG/JFIF, PNG, WebP, BMP, GIF (first frame), any size or aspect (cover-fit as before). AVIF/HEIC are not decoded by Skia. JPEG EXIF orientation is applied to the user's files (phone photos). Over 64 MB or over 100 megapixels: skipped.
+- Flash: decode is capped at 2560 px on the long side, `BootArtLayout.MAX_LIVE` 3 -> 4 and the host prepares current + 3 ahead. A picture that is not decoded yet draws a procedural scene instead of the dark base.
+- Each run (start-up and preview) calls `DesktopBootScenes.beginRun()`: re-reads the folder, rebuilds and reshuffles the list, drops pictures decoded for the old list.
+- Fold: the drop-down tag follows each feature's own switch (artwork transition mode, earbuds, Muses Web, side panel, startup mode != Never, Cast). The feature's own switch is still the first row inside.
+- Settings keys: `boot_art_source` (int), `boot_art_shuffle` (bool).
+**Unsure (compiler only):** `Matrix33(vararg Float)` with 9 values, `Canvas.concat(Matrix33)`, `Canvas.scale(Float, Float)`, fully qualified `androidx.compose.animation.AnimatedVisibility` inside a `Column`, `Desktop.getDesktop().open`. Look of the fold header is unchecked on screen.
+**Deferred:** a "Choose folder" picker (fixed folder for now), focal point for portrait photos, live thumbnails of the chosen pictures.
+**Exact next step:** merge, push, CI. Then drop 10+ pictures into the folder, choose My images, Preview animation, and send the `boot[` lines.
+
+## IMG-2 Nav press: rectangular dark patch (NOT compiled, tests NOT run)
+**Did:** holding a click on a top-nav tab showed a slightly rectangular dark area. Cause (read from code, not seen on screen): the nav selector is clipped to a 1 px skin (`DesktopLiquidClip.inflate`), and the clip was a plain rectangle, so the glass shadow in the four corners outside its capsule, stronger while it swells, showed as a rectangle. Now a piece whose clip is a skin (`DesktopLiquidClip.roundsCorners(grow)`, grow <= 2 px) is clipped to a rounded rectangle of its own corner radius. Other pieces keep the rectangle clip. `inflate` is unchanged (its tests still hold).
+**Files:** `DesktopLiquidSurface.kt` (`// NAV PRESS FIX hook`), test `DesktopLiquidRegistryTest.kt` (+1). **Deleted:** none.
+**Unsure:** unverified on screen; if the patch is still there, the next suspect is the tab's press ripple (`LocalIndication.current` in the nav `Row`, `// LIQUID L4 hook`): set `indication = null` there, the selector already reacts to the press.
+

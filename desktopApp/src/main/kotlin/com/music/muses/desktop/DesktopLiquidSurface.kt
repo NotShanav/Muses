@@ -12,9 +12,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -58,6 +62,15 @@ internal object DesktopLiquidClip {
         if (nearest == Float.POSITIVE_INFINITY) return marginPx
         return max(min(own.merge / 2f, nearest / 2f + 1f), 1f)
     }
+
+    /**
+     * NAV PRESS FIX: a piece clipped to a skin (the nav selector, 1 px) must not be clipped to a plain rectangle: the
+     * shadow in the four corners outside its capsule shows as a darker rectangle, most while it swells under a press.
+     * Such a piece is clipped to a rounded rectangle of its own corner radius instead.
+     */
+    fun roundsCorners(grow: Float): Boolean = grow <= SKIN_PX
+
+    private const val SKIN_PX: Float = 2f
 
     /** True when [other] is a smaller piece resting on [own]: wholly inside it, or overlapping it. */
     internal fun sitsOn(own: LiquidShapeSpec, other: LiquidShapeSpec): Boolean {
@@ -262,14 +275,33 @@ internal fun Modifier.liquidSurface(
             val rootX = controller.rootX
             val rootY = controller.rootY
             val grow = DesktopLiquidClip.inflate(own, cluster, margin)
-            clipRect(
-                own.left - rootX - grow,
-                own.top - rootY - grow,
-                own.right - rootX + grow,
-                own.bottom - rootY + grow,
-            ) {
-                translate(controller.originX - rootX, controller.originY - rootY) {
-                    drawLayer(layer)
+            if (DesktopLiquidClip.roundsCorners(grow)) {
+                // NAV PRESS FIX hook: rounded clip for a piece that only draws a skin around itself.
+                val clip = Path()
+                clip.addRoundRect(
+                    RoundRect(
+                        own.left - rootX - grow,
+                        own.top - rootY - grow,
+                        own.right - rootX + grow,
+                        own.bottom - rootY + grow,
+                        CornerRadius(own.radius + grow),
+                    ),
+                )
+                clipPath(clip) {
+                    translate(controller.originX - rootX, controller.originY - rootY) {
+                        drawLayer(layer)
+                    }
+                }
+            } else {
+                clipRect(
+                    own.left - rootX - grow,
+                    own.top - rootY - grow,
+                    own.right - rootX + grow,
+                    own.bottom - rootY + grow,
+                ) {
+                    translate(controller.originX - rootX, controller.originY - rootY) {
+                        drawLayer(layer)
+                    }
                 }
             }
             drawContent()
