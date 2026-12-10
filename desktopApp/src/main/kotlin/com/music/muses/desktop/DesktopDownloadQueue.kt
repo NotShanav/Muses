@@ -2,6 +2,7 @@ package com.music.muses.desktop
 
 import com.music.muses.data.model.Song
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -79,12 +80,12 @@ object DesktopDownloadQueue {
     fun enqueue(song: Song) {
         val id = song.videoId
         if (id.isBlank()) return
-        val item = synchronized(lock) {
+        synchronized(lock) {
             if (id in pending || id in running) return
-            DesktopDownloadItem(song, DesktopDownloadState.Queued, sequence.incrementAndGet())
-                .also { pending[id] = it }
+            val item = DesktopDownloadItem(song, DesktopDownloadState.Queued, sequence.incrementAndGet())
+            pending[id] = item
+            _active.update { it + (id to item) }
         }
-        _active.update { it + (id to item) }
         ensureWorkers()
     }
 
@@ -100,14 +101,13 @@ object DesktopDownloadQueue {
     fun cancel(videoId: String) {
         val job = synchronized(lock) {
             pending.remove(videoId)
-            if (videoId !in running) return@synchronized null
+            // A download called off is not something anyone needs reminding to check on, so it leaves
+            // the manager rather than sitting in it as a permanent "cancelled" row.
+            _active.update { it - videoId }
             running.remove(videoId)
         }
         job?.cancel()
         DesktopDownloadManager.cancel(videoId)
-        // A download called off is not something anyone needs reminding to check on, so it leaves
-        // the manager rather than sitting in it as a permanent "cancelled" row.
-        _active.update { it - videoId }
     }
 
     fun cancelAll() = _active.value.keys.toList().forEach(::cancel)
@@ -141,48 +141,58 @@ object DesktopDownloadQueue {
             while (true) {
                 val item = takeNext() ?: return
                 val id = item.song.videoId
-                onRunning(id, currentJob())
-                _active.update { it + (id to item.copy(state = DesktopDownloadState.Running(0f))) }
-                val result = runCatching {
-                    DesktopDownloadManager.download(item.song) { downloaded, total ->
-                        val fraction = if (total != null && total > 0L) {
-                            (downloaded.toDouble() / total).toFloat().coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        _active.update { current ->
-                            // Only while it is still the running row: a cancel removes it, and
-                            // putting it back here would resurrect a row nobody asked for.
-                            if (id !in current) current
-                            else current + (id to item.copy(state = DesktopDownloadState.Running(fraction)))
-                        }
-                    }
+                // A child job per track: cancelling it stops this transfer, not the worker.
+                val transfer = scope.launch(start = CoroutineStart.LAZY) { fetch(id, item) }
+                if (onRunning(id, transfer)) {
+                    transfer.join()
+                    onIdle(id, transfer)
                 }
-                onIdle(id)
-                result.fold(
-                    onSuccess = { outcome ->
-                        outcome.fold(
-                            onSuccess = { saved ->
-                                _active.update { it - id }
-                                _finished.tryEmit(saved)
-                            },
-                            onFailure = { failed(id, item, it) },
-                        )
-                    },
-                    onFailure = { failed(id, item, it) },
-                )
             }
         } finally {
             synchronized(lock) { workers-- }
         }
     }
 
-    private fun failed(id: String, item: DesktopDownloadItem, cause: Throwable) {
+    private suspend fun fetch(id: String, item: DesktopDownloadItem) {
+        val job = currentJob()
+        val result = runCatching {
+            DesktopDownloadManager.download(item.song) { downloaded, total ->
+                val fraction = if (total != null && total > 0L) {
+                    (downloaded.toDouble() / total).toFloat().coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                show(id, job, item.copy(state = DesktopDownloadState.Running(fraction)))
+            }
+        }
+        result.fold(
+            onSuccess = { outcome ->
+                outcome.fold(
+                    onSuccess = { saved ->
+                        synchronized(lock) {
+                            if (running[id] === job) _active.update { it - id }
+                        }
+                        _finished.tryEmit(saved)
+                    },
+                    onFailure = { failed(id, job, item, it) },
+                )
+            },
+            onFailure = { failed(id, job, item, it) },
+        )
+    }
+
+    /** Updates the row only while [job] still owns it, so a cancelled row is never brought back. */
+    private fun show(id: String, job: Job?, row: DesktopDownloadItem) {
+        synchronized(lock) {
+            if (running[id] === job) _active.update { it + (id to row) }
+        }
+    }
+
+    private fun failed(id: String, job: Job?, item: DesktopDownloadItem, cause: Throwable) {
         // A cancelled transfer already left the manager; it is not a failure to report.
         if (cause is kotlinx.coroutines.CancellationException) return
-        if (id !in _active.value) return
         val reason = cause.message?.takeIf(String::isNotBlank) ?: "The download did not finish"
-        _active.update { it + (id to item.copy(state = DesktopDownloadState.Failed(reason))) }
+        show(id, job, item.copy(state = DesktopDownloadState.Failed(reason)))
         DesktopTrackLog.log("download failed for '${item.song.title}' — $reason")
     }
 
@@ -200,18 +210,22 @@ object DesktopDownloadQueue {
         entry.value
     }
 
-    /** Attaches the job fetching [videoId], unless it has been cancelled meanwhile. */
-    private fun onRunning(videoId: String, job: Job?) {
-        val cancelled = synchronized(lock) {
-            if (videoId !in running) return@synchronized true
-            running[videoId] = job
-            false
+    /** Attaches [job] and starts it, unless [videoId] has been cancelled meanwhile. */
+    private fun onRunning(videoId: String, job: Job): Boolean = synchronized(lock) {
+        val item = _active.value[videoId]
+        if (videoId !in running || item == null) {
+            job.cancel()
+            return@synchronized false
         }
-        if (cancelled) job?.cancel()
+        running[videoId] = job
+        show(videoId, job, item.copy(state = DesktopDownloadState.Running(0f)))
+        job.start()
+        true
     }
 
-    private fun onIdle(videoId: String) {
-        synchronized(lock) { running.remove(videoId) }
+    /** Frees the slot, but not one a newer request for the same track has since claimed. */
+    private fun onIdle(videoId: String, job: Job) {
+        synchronized(lock) { if (running[videoId] === job) running.remove(videoId) }
     }
 
     private suspend fun currentJob(): Job? = kotlin.coroutines.coroutineContext[Job]
