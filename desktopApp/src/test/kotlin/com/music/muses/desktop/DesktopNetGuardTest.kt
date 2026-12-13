@@ -47,12 +47,13 @@ class DesktopNetGuardTest {
     }
 
     @Test
-    fun onlyAbsoluteHttpUrlsPassAndAnUnresolvableNameIsRefused() {
+    fun onlyAbsoluteHttpUrlsPassAndAnUnresolvableNameIsLetThrough() {
         val resolve = resolver("ok.example.com" to "93.184.216.34")
         listOf("file:///etc/passwd", "ftp://ok.example.com/a", "/relative/a.flac", "", "http://", "javascript:alert(1)").forEach {
             assertTrue(DesktopNetGuard.checkUrl(it, resolve = resolve) is DesktopNetGuard.Verdict.Blocked, it)
         }
-        assertTrue(DesktopNetGuard.checkUrl("https://missing.example.com/a", resolve = resolve) is DesktopNetGuard.Verdict.Blocked)
+        // Nothing to point at: the player fails on it by itself.
+        assertEquals(DesktopNetGuard.Verdict.Allowed, DesktopNetGuard.checkUrl("https://missing.example.com/a", resolve = resolve))
     }
 
     @Test

@@ -72,7 +72,7 @@ internal object DesktopNetGuard {
      * host resolves to must be public. An address on the same origin as [trustedBase] (the addon's own
      * server, which the listener chose) is allowed whatever it is.
      *
-     * [resolve] is the name lookup; tests pass their own. A name that does not resolve is refused.
+     * [resolve] is the name lookup; tests pass their own. A name that does not resolve is let through.
      */
     fun checkUrl(
         url: String,
@@ -85,12 +85,14 @@ internal object DesktopNetGuard {
             if (base != null && sameOrigin(uri, base)) return Verdict.Allowed
         }
         val host = hostOf(uri) ?: return Verdict.Blocked("no host")
+        // A name that does not resolve points at nothing (and a DNS hiccup must not silently end
+        // playback): it is let through, and the player fails on it by itself.
         val addresses = try {
             resolve(host)
         } catch (e: Exception) {
-            return Verdict.Blocked("$host does not resolve")
+            return Verdict.Allowed
         }
-        if (addresses.isEmpty()) return Verdict.Blocked("$host does not resolve")
+        if (addresses.isEmpty()) return Verdict.Allowed
         if (addresses.any(::isBlockedAddress)) {
             return Verdict.Blocked("$host points at this computer or its local network")
         }
