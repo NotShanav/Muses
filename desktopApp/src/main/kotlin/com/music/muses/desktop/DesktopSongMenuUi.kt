@@ -211,6 +211,31 @@ internal fun DesktopSongMenu(
                     selected = sleepTimerMinutes == minutes && !sleepAfterTrack,
                 ) { onSleepTimer(minutes) }
             }
+            // SLEEP CUSTOM P23 hook: any length from 5 minutes to 12 hours, in 5 minute steps.
+            DesktopMenuDivider()
+            var customFraction by remember {
+                mutableStateOf(DesktopSleepFade.fractionOf(sleepTimerMinutes ?: 30))
+            }
+            val customMinutes: Int = DesktopSleepFade.minutesAt(customFraction)
+            Text(
+                "Custom: ${DesktopSleepFade.formatMinutes(customMinutes)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+            DesktopThinSlider(
+                value = customFraction,
+                onValueChange = { customFraction = it.coerceIn(0f, 1f) },
+                idleHeight = 4.dp,
+                activeHeight = 8.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            DesktopMenuRow(
+                icon = Icons.Rounded.Bedtime,
+                label = "Start for ${DesktopSleepFade.formatMinutes(customMinutes)}",
+                selected = sleepTimerMinutes == customMinutes && !sleepAfterTrack,
+            ) { onSleepTimer(customMinutes) }
+            DesktopMenuDivider()
             DesktopMenuRow(
                 icon = Icons.Rounded.Bedtime,
                 label = DesktopStrings["d_end_of_this_track", "End of this track"],

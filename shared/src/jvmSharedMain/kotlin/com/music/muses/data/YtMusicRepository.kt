@@ -293,10 +293,10 @@ object YtMusicRepository {
      * search responsive; the UI asks [searchContinuation] for later pages as
      * the listener reaches the end of the list.
      */
-    suspend fun searchPage(query: String, filter: SearchFilter): Result<SearchPage> =
+    suspend fun searchPage(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<SearchPage> =
         call("search:${filter.name}") {
             InnertubeParser.parseSearchPage(
-                Innertube.search(query, filter.params),
+                Innertube.search(query, filter.params, anonymous),
                 includeVideos = filter == SearchFilter.VIDEOS,
             ).let { page ->
                 SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
@@ -317,8 +317,8 @@ object YtMusicRepository {
      * Compatibility helper for callers that need candidates but not a scrolling
      * result screen. Those callers need the first, most relevant page only.
      */
-    suspend fun search(query: String, filter: SearchFilter): Result<List<SearchResult>> =
-        searchPage(query, filter).map { it.rows }
+    suspend fun search(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<List<SearchResult>> =
+        searchPage(query, filter, anonymous).map { it.rows }
 
     private fun SearchResult.identityKey(): String = when (this) {
         is SearchResult.TopTrack -> "v:${song.videoId}"

@@ -31,9 +31,12 @@ object DesktopSearchClient {
     suspend fun search(
         query: String,
         filter: SearchFilter = SearchFilter.SONGS,
+        // SEARCH ANON P24: lookups made for the app send no account cookie; only the listener's own
+        // submitted search passes false and is recorded in their YouTube Music history.
+        anonymous: Boolean = true,
     ): Result<List<SearchResult>> {
         if (query.isBlank()) return Result.failure(IllegalArgumentException("Search query cannot be empty"))
-        return YtMusicRepository.search(query.trim(), filter)
+        return YtMusicRepository.search(query.trim(), filter, anonymous)
     }
 
     suspend fun home(): Result<HomeFeed> = YtMusicRepository.home()

@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * Web scraper for Genius.com lyrics.
  *
  * Used strictly as a last resort fallback when none of the time-synced providers
- * (LRCLIB, Musixmatch, BetterLyrics, KuGou, etc.) have lyrics for a track.
+ * (LRCLIB, BetterLyrics, KuGou, etc.) have lyrics for a track.
  *
  * Genius does not offer timestamps, but carries an immense catalogue. The scraper:
  *  1. Searches Genius's open multi-search endpoint (no API key required).

@@ -47,6 +47,8 @@ fun main(args: Array<String>) {
     // The player is the phone's, from the shared UI module; this is what it reads underneath.
     PlayerPlatform.install(DesktopPlayerHost)
     DesktopCoverOverrides.install() // covers the listener replaced on this device only
+    com.music.muses.data.spotify.SpotifyLibrary.auth = DesktopSpotifyAuth // SPOTIFY P24 hook: library sign-in
+    TrackLog.redactor = DesktopNetGuard::redact // NET GUARD P24 hook: copied logs hide signed links and tokens
     com.music.muses.ui.AppUi.install(DesktopAppUiHost)
     // The data layer both apps share logs through here, and keeps translated
     // lyrics beside the rest of the desktop's cache.

@@ -189,8 +189,8 @@ internal object DesktopJioSaavn {
 }
 
 internal object DesktopMusicSources {
-    suspend fun search(query: String, filter: SearchFilter): Result<List<SearchResult>> =
-        DesktopSourceRegistry.search(query, filter)
+    suspend fun search(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<List<SearchResult>> =
+        DesktopSourceRegistry.search(query, filter, anonymous)
 
     suspend fun resolve(
         song: Song,

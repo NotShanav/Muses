@@ -158,6 +158,8 @@ interface PlayerSettingsSource {
     val lastPlayerScreen: StateFlow<LastPlayerScreen>
     val legacyMeshGradient: StateFlow<Boolean>
     val lyricsBlur: StateFlow<Boolean>
+    /** Where the current lyric line sits in the panel; [LyricsAnchor.TOP] is the long-standing behaviour. */
+    val lyricsAnchor: StateFlow<LyricsAnchor>
     val lyricsOffsetMs: StateFlow<Int>
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>
     val meteredConnection: StateFlow<Boolean?>

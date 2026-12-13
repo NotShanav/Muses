@@ -26,7 +26,7 @@ internal object DesktopTrackLog {
     private val file: Path? by lazy { directory?.resolve("desktop.log") }
 
     fun log(line: String) {
-        val stamped = "${LocalTime.now().format(clock)}  $line"
+        val stamped = "${LocalTime.now().format(clock)}  ${DesktopNetGuard.redact(line)}" // NET GUARD P24 hook
         println("Muses: $stamped")
         val target = file ?: return
         runCatching {

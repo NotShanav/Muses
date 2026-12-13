@@ -63,6 +63,13 @@ object TrackLog {
     @Volatile
     var echo: ((level: Char, tag: String, message: String, error: Throwable?) -> Unit)? = null
 
+    /**
+     * Applied to every line before it is held, so a copied log carries no signed link or token.
+     * Installed by the application at start-up (the desktop's `DesktopNetGuard.redact`).
+     */
+    @Volatile
+    var redactor: ((String) -> String)? = null
+
     /** The exported header's line on which sources may stand in for YouTube, where there is one. */
     @Volatile
     var sourcesLine: () -> String? = { null }
@@ -145,7 +152,8 @@ object TrackLog {
      * limit that counts them the same either wastes memory or throws away the
      * history that matters.
      */
-    private fun record(level: Char, message: String, about: String?) {
+    private fun record(level: Char, rawMessage: String, about: String?) {
+        val message = redactor?.let { redact -> runCatching { redact(rawMessage) }.getOrDefault("<unloggable>") } ?: rawMessage
         val text = if (message.length > MAX_LINE_CHARS) {
             message.take(MAX_LINE_CHARS) + "…(${message.length - MAX_LINE_CHARS} more)"
         } else {

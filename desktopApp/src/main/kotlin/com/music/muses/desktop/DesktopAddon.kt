@@ -624,7 +624,30 @@ internal object DesktopAddonSource {
         return emptyList()
     }
 
+    /**
+     * NET GUARD P24 hook: the stream an addon answers with is checked before it is played. The addon's
+     * own address, which the listener typed in Settings, is trusted (a local or LAN addon server is
+     * legitimate); what it hands back must not point at the listener's own machine or network.
+     */
     suspend fun stream(
+        config: DesktopSourceConfig,
+        song: Song,
+        quality: String?,
+    ): Result<DesktopStream?> = streamUnchecked(config, song, quality).map { found ->
+        found?.let { stream ->
+            val verdict = withContext(Dispatchers.IO) {
+                DesktopNetGuard.checkUrl(stream.url, trustedBase = DesktopAddonClient.normalizeBase(config.baseUrl))
+            }
+            if (verdict is DesktopNetGuard.Verdict.Blocked) {
+                DesktopTrackLog.log("${config.displayName}: refused a stream — ${verdict.reason}")
+                null
+            } else {
+                stream
+            }
+        }
+    }
+
+    private suspend fun streamUnchecked(
         config: DesktopSourceConfig,
         song: Song,
         quality: String?,

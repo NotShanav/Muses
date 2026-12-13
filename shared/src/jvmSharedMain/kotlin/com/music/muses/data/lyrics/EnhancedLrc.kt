@@ -7,7 +7,7 @@ package com.music.muses.data.lyrics
  * [00:27.39]<00:27.39>I <00:27.54>been <00:27.74>tryna <00:28.07>call
  * ```
  *
- * This is what Musixmatch's rich sync becomes, and it is what SimpMusic
+ * This is what a rich-sync feed becomes, and it is what SimpMusic
  * serves. Only starts are written down, so each word runs until the next one
  * begins, and the last word of a line until the next line does.
  */

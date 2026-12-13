@@ -117,6 +117,9 @@ internal object DesktopDiscordRpc {
      */
     fun onPlaybackStateChanged(state: DesktopPlaybackState, speed: Float) {
         if (!_enabled.value) return
+        // DISCORD P24: a Discord client that was restarted mid-session is found again, not only when
+        // the Integrations dialog happens to be opened.
+        if (ipc == null) reconnectIfDue()
         if (_token.value.isBlank() && ipc == null) return
         val song = state.song
         if (song == null || !state.isPlaying) {
@@ -148,6 +151,8 @@ internal object DesktopDiscordRpc {
                 // A client that has quit takes its socket with it.
                 ipc = null
                 _localClient.value = false
+                // The presence was never delivered: let the next state change send it again.
+                lastKey = null
             }
             if (_token.value.isBlank()) return@launch
             runCatching {
@@ -195,6 +200,33 @@ internal object DesktopDiscordRpc {
                 )
             }
         }
+    }
+
+    /** When the local Discord client was last looked for after losing it. */
+    @Volatile private var nextReconnectAtMs = 0L
+
+    /** Looks for the local Discord client again, at most once every [RECONNECT_EVERY_MS]. */
+    private fun reconnectIfDue() {
+        val now = System.currentTimeMillis()
+        if (now < nextReconnectAtMs) return
+        nextReconnectAtMs = now + RECONNECT_EVERY_MS
+        scope.launch {
+            val found = DesktopDiscordIpc.connect(APPLICATION_ID) ?: return@launch
+            if (ipc != null) {
+                found.close()
+                return@launch
+            }
+            ipc = found
+            _localClient.value = true
+            lastKey = null // the presence goes up on the next state change
+        }
+    }
+
+    init {
+        // The status is taken down when the app quits, not left for Discord to time out.
+        Runtime.getRuntime().addShutdownHook(
+            Thread({ runCatching { ipc?.setActivity(null) }; runCatching { rpc?.closeRPC() }; runCatching { ipc?.close() } }, "muses-discord-clear"),
+        )
     }
 
     fun clear() {
@@ -296,6 +328,7 @@ internal object DesktopDiscordRpc {
     private const val APPLICATION_ID = "1411019391843172514"
     private const val YOUTUBE_MUSIC_URL = "https://music.youtube.com"
     private const val ART_PX = 480
+    private const val RECONNECT_EVERY_MS = 15_000L
     private const val CLIENT_VERSION = "0.0.83"
     private const val CLIENT_BUILD = "352675"
     private const val USER_AGENT =

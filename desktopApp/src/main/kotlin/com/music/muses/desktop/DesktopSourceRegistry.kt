@@ -192,8 +192,8 @@ internal object DesktopSourceRegistry {
     fun isEnabled(sourceId: String): Boolean = configs().firstOrNull { it.id == sourceId }?.enabled == true
 
     /** Searching is YouTube Music's job, and only YouTube Music's. */
-    suspend fun search(query: String, filter: SearchFilter): Result<List<SearchResult>> =
-        DesktopSearchClient.search(query, filter)
+    suspend fun search(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<List<SearchResult>> =
+        DesktopSearchClient.search(query, filter, anonymous)
 
     suspend fun resolve(
         song: Song,

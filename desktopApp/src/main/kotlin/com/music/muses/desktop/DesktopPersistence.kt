@@ -42,7 +42,8 @@ class DesktopPersistence {
         val known = DesktopLyricsClient.sources.map { it.name }
         val stored = string(DesktopLyricsClient.KEY_LYRICS_SOURCES, UNSET)
         if (stored == UNSET) return known.toSet()
-        val ticked = stored.split(',').map(String::trim).filter(String::isNotBlank).toSet()
+        // A name saved by an older build for a provider that has since been removed is dropped here.
+        val ticked = stored.split(',').map(String::trim).filter { it.isNotBlank() && it in known }.toSet()
         val offered = readNames(DesktopLyricsClient.KEY_LYRICS_SOURCES_SEEN).toSet()
         return ticked + known.filterNot { it in offered }
     }

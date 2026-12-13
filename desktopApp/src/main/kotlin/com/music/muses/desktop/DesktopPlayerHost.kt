@@ -27,6 +27,7 @@ import com.music.muses.ui.player.MIN_LYRICS_OFFSET_MS
 import com.music.muses.ui.player.OutputFormatUi
 import com.music.muses.ui.player.PartyUi
 import com.music.muses.ui.player.PlayerHost
+import com.music.muses.ui.player.LyricsAnchor
 import com.music.muses.ui.player.PlayerSettingsSource
 import com.music.muses.ui.player.SystemVolume
 import dev.chrisbanes.haze.HazeState
@@ -206,6 +207,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     )
     override val legacyMeshGradient = MutableStateFlow(false)
     override val lyricsBlur = MutableStateFlow(true)
+    override val lyricsAnchor = MutableStateFlow(LyricsAnchor.fromName(persistence.string(KEY_LYRICS_ANCHOR, LyricsAnchor.TOP.name)))
     override val lyricsOffsetMs = MutableStateFlow(
         persistence.int(KEY_LYRICS_OFFSET, 0).coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS),
     )
@@ -239,7 +241,14 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
         persistence.saveInt(KEY_LYRICS_OFFSET, clamped)
     }
 
+    /** Saves and applies where the current lyric line sits. */
+    fun setLyricsAnchor(value: LyricsAnchor) {
+        lyricsAnchor.value = value
+        persistence.saveString(KEY_LYRICS_ANCHOR, value.name)
+    }
+
     private const val KEY_LAST_SCREEN = "last_player_screen"
+    private const val KEY_LYRICS_ANCHOR = "lyrics_anchor"
     private const val KEY_LYRICS_OFFSET = "lyrics_offset_ms"
 }
 

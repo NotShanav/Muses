@@ -314,6 +314,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 import kotlinx.coroutines.CancellationException
+import com.music.muses.data.TopPicks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -567,6 +568,8 @@ fun MusesDesktopApp() {
     val libraryGridState = rememberLazyGridState()
     /** A Library shelf's "Show all", open as a grid in place of the page. */
     var libraryShowAll by remember { mutableStateOf<HomeShelf?>(null) }
+    var spotifyOpen by remember { mutableStateOf(false) } // SPOTIFY P24 hook: the Spotify library page
+    LaunchedEffect(destination) { if (destination != DesktopDestination.LIBRARY) spotifyOpen = false }
     // UI U2 hook: pinned playlists, the playlist menu's target, and an action waiting for its page.
     var pinnedPlaylistIds by remember { mutableStateOf(DesktopPlaylistPins.decode(persistence.string(DesktopPlaylistPins.KEY))) }
     var playlistMenuItem by remember { mutableStateOf<ShelfItem?>(null) }
@@ -1748,15 +1751,12 @@ fun MusesDesktopApp() {
             loadAutoplaySongs()
         }
     }
-    LaunchedEffect(Unit) {
-        while (currentCoroutineContext().isActive) {
-            delay(1_000L)
-            if (DesktopSleepTimer.isExpired()) {
-                DesktopSleepTimer.cancel()
-                playbackEngine.pause()
-            }
-        }
-    }
+    // SLEEP FADE P23 hook: fades the last 30 s of a timed sleep timer, pauses, restores the volume.
+    DesktopSleepFadeEffect(
+        engine = playbackEngine,
+        trackKey = selectedSong?.videoId,
+        userVolume = { volume * if (voiceDucked) 0.22f else 1f },
+    )
     val playback by playbackEngine.state.collectAsState()
     SideEffect { DesktopArtTransition.playerOpenFlag.value = overlays.nowPlaying }
     // Artwork transition: audio finished loading (isLoading true -> false). Never gates playback.
@@ -2121,7 +2121,7 @@ fun MusesDesktopApp() {
         searchError = null
         scope.launch {
             try {
-                DesktopMusicSources.search(query, searchFilter).fold(
+                DesktopMusicSources.search(query, searchFilter, anonymous = false).fold( // SEARCH ANON P24: explicit submit is recorded
                     onSuccess = { rows ->
                         searchRows = rows
                         if (typedHit == null) {
@@ -3710,6 +3710,15 @@ fun MusesDesktopApp() {
                                     }
                                     activeAccountId = DesktopAccounts.activeAccountId()
                                     activeProfileId = DesktopAccounts.activeProfileId()
+                                    // SIGN-OUT P24 hook: signed out of Google altogether, so Discord is
+                                    // disconnected and the Spotify cookie forgotten with it.
+                                    if (accounts.isEmpty()) {
+                                        DesktopDiscordRpc.signOut()
+                                        DesktopSpotifyAuth.clear()
+                                        DesktopSpotifyMatchCache.clear()
+                                        spotifyCanvasCookie = ""
+                                        spotifyOpen = false
+                                    }
                                 }
                             },
                             onOpenSettings = { overlays.accounts = false; openSettings() },
@@ -4258,7 +4267,12 @@ fun MusesDesktopApp() {
                             contextMenu = { song, open, dismiss -> songContextMenu(song, open, dismiss) }, // UI U1 hook
                         )
                         destination == DesktopDestination.LISTEN_NOW -> {
-                            val managedHomeState = rememberDesktopManagedHomeState(homeState)
+                            // TOP PICKS P23 hook: the app's own Top Picks and Radio shelves, on top of Home.
+                            val topPicks = rememberDesktopTopPicks(homeState, youtubeSignedIn)
+                            val homeWithPicks = remember(homeState, topPicks) {
+                                DesktopTopPicks.withShelvesAtTop(homeState, topPicks.shelves)
+                            }
+                            val managedHomeState = rememberDesktopManagedHomeState(homeWithPicks)
                             val visibleHomeShelves = (managedHomeState as? UiState.Success<List<HomeShelf>>)?.data
                             if (visibleHomeShelves != null && visibleHomeShelves.isEmpty()) {
                                 DesktopEmptyPage(
@@ -4271,7 +4285,15 @@ fun MusesDesktopApp() {
                             } else HomeScreen(
                             state = managedHomeState,
                             listState = homeListState,
-                            onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
+                            onItemClick = { item, shelfTitle ->
+                                val pick = topPicks.pickFor(item.browseId) // TOP PICKS P23 hook
+                                if (pick == null) openShelfItem(item, shelfTitle)
+                                else scope.launch {
+                                    TopPicks.queue(pick).onSuccess { songs ->
+                                        playSongs(songs, 0, DesktopQueueSource(shelfTitle ?: DesktopTopPicks.TOP_PICKS_TITLE, PlaybackSourceType.HOME))
+                                    }
+                                }
+                            },
                             onRetry = ::loadHome,
                             refreshing = false,
                             onRefresh = ::loadHome,
@@ -4431,7 +4453,15 @@ fun MusesDesktopApp() {
                                     .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
                             )
                         }
+                        destination == DesktopDestination.LIBRARY && spotifyOpen -> DesktopSpotifyLibraryUi( // SPOTIFY P24 hook
+                            cookieKey = spotifyCanvasCookie,
+                            onBack = { spotifyOpen = false },
+                            onSignIn = { overlays.settingsPage = DesktopSettingsPage.SPOTIFY_CANVAS },
+                            onPlay = { songs, index, title -> playSongs(songs, index, DesktopQueueSource(title, PlaybackSourceType.BROWSE)) },
+                            contentPadding = sharedPagePadding,
+                        )
                         destination == DesktopDestination.LIBRARY -> LibraryScreen(
+                            onImportSpotifyPlaylist = { spotifyOpen = true }, // SPOTIFY P24 hook
                             signedIn = youtubeSignedIn,
                             state = pinnedLibraryState, // UI U2 hook
                             listState = libraryListState,
@@ -6558,6 +6588,8 @@ private fun DesktopSettingsScreen(
                             lyricsBlur,
                             onLyricsBlurChange,
                         )
+                        // LYRICS ANCHOR P23 hook: where the current line sits (Top / Center).
+                        if (settingsRowVisible("Current line", "Top or center of the lyrics panel")) DesktopLyricsAnchorRow()
                         SettingsNavigationRow(
                             title = DesktopStrings["lyrics_sources", "Lyrics sources"],
                             subtitle = enabledLyricsSources

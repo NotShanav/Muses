@@ -423,6 +423,16 @@ internal fun TransportRow(
     val playSize = if (compact) 58.dp else 74.dp
     val playTouch = if (compact) 76.dp else 92.dp
     val skipSize = if (compact) 44.dp else PLAYER_SKIP_ICON_SIZE
+    // TRANSPORT MOTION P23 hook: play/pause morph, skip bounce and press feedback. The reduce
+    // animation setting turns all of it off (each motion snaps to its resting pose).
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val playMotion = rememberExpandedPlayPauseMotion(
+        isPlaying = isPlaying,
+        active = true,
+        reduceMotion = reduceAnimation,
+    )
+    val previousMotion = rememberPlayerSkipMotion(active = true, reduceMotion = reduceAnimation)
+    val nextMotion = rememberPlayerSkipMotion(active = true, reduceMotion = reduceAnimation)
     Row(
         modifier = Modifier.fillMaxWidth(),
         // SpaceAround, not SpaceEvenly: the outer margins take half a gap, so
@@ -439,6 +449,8 @@ internal fun TransportRow(
             onClick = onPrevious,
             enabled = previousEnabled,
             haptic = Haptic.SkipPrevious,
+            skipMotion = previousMotion,
+            previousGlyph = true,
         )
         if (isLoading) {
             // Same footprint as the play/pause target — a smaller box here
@@ -458,6 +470,7 @@ internal fun TransportRow(
                 touchSize = playTouch,
                 onClick = onPlayPause,
                 haptic = if (isPlaying) Haptic.Pause else Haptic.Resume,
+                playMotion = playMotion,
             )
         }
         TransportGlyph(
@@ -469,6 +482,7 @@ internal fun TransportRow(
             onClick = onNext,
             enabled = nextEnabled,
             haptic = Haptic.SkipNext,
+            skipMotion = nextMotion,
         )
     }
 }
@@ -707,6 +721,12 @@ private fun TransportGlyph(
     haptic: Haptic = Haptic.Tap,
     /** Vertical squash of the glyph alone; its width and touch box are untouched. */
     heightScale: Float = 1f,
+    /** Set on previous and next: the conveyor bounce and the press disc. */
+    skipMotion: PlayerSkipMotion? = null,
+    /** Which of the two skip glyphs [skipMotion] draws. */
+    previousGlyph: Boolean = false,
+    /** Set on play/pause: the morph between the two symbols and the press disc. */
+    playMotion: ExpandedPlayPauseMotion? = null,
 ) {
     val haptics = rememberHaptics()
     // Faded rather than hidden: the row keeps its shape at the ends of a queue.
@@ -714,27 +734,71 @@ private fun TransportGlyph(
         targetValue = if (enabled) 1f else 0.3f,
         label = "transportAlpha",
     )
+    val interaction = remember { MutableInteractionSource() }
+    val glyphTint: Color = Color.White.copy(alpha = alpha)
+    val glyphModifier: Modifier = Modifier
+        .size(size)
+        .then(if (heightScale != 1f) Modifier.graphicsLayer { scaleY = heightScale } else Modifier)
     Box(
         modifier = Modifier
             .size(touchSize)
+            // Draw-only press disc: behind the glyph, never changing layout or the touch target.
+            .then(
+                when {
+                    skipMotion != null -> Modifier.playerSkipPressCircle(
+                        motion = skipMotion,
+                        interactionSource = interaction,
+                        enabled = enabled,
+                        tint = Color.White,
+                        glyphSize = size,
+                        diameter = touchSize,
+                    )
+                    playMotion != null -> Modifier.expandedPlayPausePressCircle(
+                        motion = playMotion,
+                        interactionSource = interaction,
+                        tint = Color.White,
+                        glyphSize = size,
+                        diameter = touchSize,
+                    )
+                    else -> Modifier
+                },
+            )
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
             ) {
                 haptics.play(haptic)
+                skipMotion?.onTap()
+                playMotion?.onTap()
                 onClick()
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = contentDescription,
-            tint = Color.White.copy(alpha = alpha),
-            modifier = Modifier
-                .size(size)
-                .then(if (heightScale != 1f) Modifier.graphicsLayer { scaleY = heightScale } else Modifier),
-        )
+        when {
+            skipMotion != null -> PlayerSkipGlyph(
+                motion = skipMotion,
+                contentDescription = contentDescription,
+                tint = glyphTint,
+                modifier = glyphModifier,
+                previous = previousGlyph,
+            )
+            playMotion != null -> ExpandedPlayPauseGlyph(
+                motion = playMotion,
+                interactionSource = interaction,
+                playPainter = painterResource(Res.drawable.ic_player_play),
+                pausePainter = painterResource(Res.drawable.ic_player_pause),
+                contentDescription = contentDescription,
+                tint = glyphTint,
+                modifier = glyphModifier,
+            )
+            else -> Icon(
+                painter = painterResource(icon),
+                contentDescription = contentDescription,
+                tint = glyphTint,
+                modifier = glyphModifier,
+            )
+        }
     }
 }
 

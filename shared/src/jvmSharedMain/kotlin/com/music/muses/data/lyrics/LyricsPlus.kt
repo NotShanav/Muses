@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Syllable-timed lyrics from LyricsPlus, the open backend behind the YouLy+
- * extension. It aggregates Apple Music, QQ Music and Musixmatch, and its v2
+ * extension. It aggregates Apple Music and QQ Music, and its v2
  * response is the finest-grained of the providers here — Apple's own syllable
  * splits, not just word boundaries.
  *

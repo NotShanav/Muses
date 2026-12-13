@@ -19,6 +19,16 @@ object DesktopSleepTimer {
         deadlineNs.set(System.nanoTime() + minutes * 60L * 1_000_000_000L)
     }
 
+    /**
+     * Starts a timer of a length the user picked on the custom slider: 5 to 720 minutes.
+     * Returns false, and changes nothing, for anything else. UI input never throws.
+     */
+    fun startCustom(minutes: Int): Boolean {
+        if (!DesktopSleepFade.isValidCustom(minutes)) return false
+        start(minutes)
+        return true
+    }
+
     fun startAfterTrack() {
         minutes.value = null
         deadlineNs.set(0L)

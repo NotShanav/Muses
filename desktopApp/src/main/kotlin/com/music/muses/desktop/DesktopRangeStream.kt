@@ -55,18 +55,33 @@ internal class DesktopRangeStream(
     private fun fetchWindowFor(at: Long): Boolean {
         val start = at - (at % windowBytes)
         val end = start + windowBytes - 1
-        val request = HttpRequest.newBuilder(URI.create(url))
-            .timeout(Duration.ofSeconds(20))
-            .header("Range", "bytes=$start-$end")
-            .header("Accept", "*/*")
+        val base = mapOf(
+            "Range" to "bytes=$start-$end",
+            "Accept" to "*/*",
             // Anything else would arrive compressed and the byte offsets the caller is counting in
             // would stop meaning anything.
-            .header("Accept-Encoding", "identity")
-        headers.forEach { (name, value) -> runCatching { request.header(name, value) } }
+            "Accept-Encoding" to "identity",
+        ) + headers
 
-        val response = runCatching {
-            client.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray())
-        }.getOrNull() ?: return false
+        // NET GUARD P24 hook: redirects are followed here, one hop at a time, so a hop to the listener's
+        // own network is refused and credentials do not follow a redirect to another host.
+        val response = try {
+            DesktopNetGuard.followRedirects<HttpResponse<ByteArray>>(
+                startUrl = url,
+                headers = base,
+                statusOf = { it.statusCode() },
+                locationOf = { it.headers().firstValue("location").orElse(null) },
+            ) { target, hopHeaders ->
+                val request = HttpRequest.newBuilder(URI.create(target)).timeout(Duration.ofSeconds(20))
+                hopHeaders.forEach { (name, value) -> runCatching { request.header(name, value) } }
+                client.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray())
+            }
+        } catch (e: DesktopNetGuard.Blocked) {
+            DesktopTrackLog.log("net guard: ${e.message}")
+            return false
+        } catch (e: Exception) {
+            return false
+        }
         if (response.statusCode() !in 200..299) {
             // A URL cleared before playback has been refused mid-track: tell the resolver, as the
             // phone's ChunkedDataSource does, so it forgets it and benches the client that minted it.
@@ -95,7 +110,7 @@ internal class DesktopRangeStream(
         const val DEFAULT_WINDOW = 512 * 1024
 
         val client: HttpClient = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(15))
             .build()
     }

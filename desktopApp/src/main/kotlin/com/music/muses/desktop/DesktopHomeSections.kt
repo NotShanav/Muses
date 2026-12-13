@@ -67,6 +67,11 @@ internal data class DesktopHomeSectionDescriptor(
 internal object DesktopHomeSections {
     const val MAX_SEEN = 200
 
+    /** Home shelves the app builds itself. Shown by default; the section manager is the switch. */
+    const val TOP_PICKS_ID = "app:top-picks"
+    const val RADIO_ID = "app:radio"
+    private val SHOWN_BY_DEFAULT = setOf(TOP_PICKS_ID, RADIO_ID)
+
     private data class KnownShelf(val id: String, val name: String, val origin: DesktopHomeSectionOrigin, val aliases: Set<String>)
 
     private val known = listOf(
@@ -80,6 +85,11 @@ internal object DesktopHomeSections {
         KnownShelf("provider:mixes", "Mixes", DesktopHomeSectionOrigin.PROVIDER, setOf("mixes", "your mixes", "made for you")),
         KnownShelf("provider:forgotten-favourites", "Forgotten favourites", DesktopHomeSectionOrigin.PROVIDER, setOf("forgotten favourites", "forgotten favorites")),
         KnownShelf("provider:listen-again", "Listen again", DesktopHomeSectionOrigin.PROVIDER, setOf("listen again", "listen again to")),
+        // HOME SHELVES P23 hook: the app's own shelves, built from the listener's history. Their titles
+        // are exactly what the shelves are drawn with, so identify() finds them and the section manager
+        // can hide, reorder and pin them like any other shelf.
+        KnownShelf(TOP_PICKS_ID, "Top Picks for You", DesktopHomeSectionOrigin.APP, setOf("top picks for you")),
+        KnownShelf(RADIO_ID, "Radio", DesktopHomeSectionOrigin.APP, setOf("radio")),
     )
     private val aliases = known.flatMap { shelf -> shelf.aliases.map(::normalizeTitle).map { it to shelf } }.toMap()
 
@@ -115,7 +125,7 @@ internal object DesktopHomeSections {
         val hidden = prefs.hiddenIds.toMutableSet()
         shelves.asSequence().map(::identify).distinctBy(DesktopSeenHomeShelf::sectionId).forEach { current ->
             val previous = existing[current.sectionId]
-            if (previous == null && !prefs.showNewShelvesAutomatically) hidden += current.sectionId
+            if (previous == null && !prefs.showNewShelvesAutomatically && current.sectionId !in SHOWN_BY_DEFAULT) hidden += current.sectionId
             existing[current.sectionId] = current.copy(
                 firstSeenMs = previous?.firstSeenMs?.takeIf { it > 0 } ?: nowMs,
                 // A shelf is observed on first render and on a later feed refresh, not on every

@@ -10,7 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  * contents are contributed rather than licensed.
  *
  * That is its whole character. Every other source is a window onto somebody's
- * catalogue — Apple's, Musixmatch's, KuGou's — and carries whatever that
+ * catalogue — Apple's, KuGou's — and carries whatever that
  * catalogue has. This one carries what people have uploaded, which means it
  * occasionally has a track none of the others do, and means its coverage is
  * thin and uneven everywhere else. It sits low in the default order for
