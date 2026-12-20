@@ -3187,6 +3187,7 @@ fun MusesDesktopApp() {
     }
     DisposableEffect(voiceController) {
         DesktopVoiceRuntime.controller.value = voiceController
+        DesktopWakeRuntime.isPlaying = { playbackEngine.state.value.isPlaying } // WAKE W5 hook: W4 deferred this
         voiceController.start()
         onDispose {
             voiceController.stop()
@@ -7276,6 +7277,7 @@ private fun DesktopSettingsScreen(
                 val edgeOn = DesktopEdgeSettings.values.collectAsState().value.enabled
                 val bootOn = DesktopBootSettings.mode.collectAsState().value != BootPlayMode.NEVER
                 val castOn by com.music.muses.desktop.cast.DesktopCastSettings.enabled.collectAsState()
+                val wakeOn by DesktopWakeSettings.enabled.collectAsState() // WAKE W5 hook
                 SettingsGroup(
                     DesktopStrings["settings_experimental_art", "Artwork transition"],
                     foldEnabled = artExperimentCfg.artTransitionMode != DesktopArtTransitionMode.OFF,
@@ -7321,6 +7323,12 @@ private fun DesktopSettingsScreen(
                 }
                 SettingsGroup(DesktopStrings["settings_experimental_cast", "Cast (experimental)"], foldEnabled = castOn) { // CAST P21 hook
                     com.music.muses.desktop.cast.DesktopCastSettingsRows(
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_wake", "Wake word (experimental)"], foldEnabled = wakeOn) { // WAKE W5 hook
+                    DesktopWakeSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
                     )
                 }

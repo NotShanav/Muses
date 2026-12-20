@@ -285,6 +285,9 @@ internal class DesktopVoiceController(
     private val session: VoiceSession = VoiceSession(),
     // VOICE P09 hook: injectable clock (nanoTime) so tap timing is testable.
     private val clockNanos: () -> Long = { System.nanoTime() },
+    // WAKE W4 hook: how Parakeet hears the wake word, and the saved phrase presets (injectable for tests).
+    private val wakeAliases: () -> List<String> = { DesktopWakeSettings.model.value?.aliases.orEmpty() },
+    private val wakePresets: () -> List<WakePreset> = { DesktopWakePresets.presets.value },
 ) {
 
     private class Outcome(
@@ -350,6 +353,7 @@ internal class DesktopVoiceController(
 
     /** Applies the current settings: registers, re-registers on a new combination, or unregisters. */
     fun refresh() {
+        runCatching { DesktopWakeRuntime.refresh() } // WAKE W4 hook: wake follows the voice switch
         if (!config.enabled()) {
             // VOICE FIX X2 hook: voice-off clears all in-memory references.
             session.clear()
@@ -374,6 +378,7 @@ internal class DesktopVoiceController(
 
     /** Unregisters the hotkey and abandons whatever is running. */
     fun stop() {
+        runCatching { DesktopWakeRuntime.stop() } // WAKE W4 hook
         // VOICE FIX X2 hook: disposal/exit clears all in-memory references.
         session.clear()
         stopHotkey()
@@ -491,6 +496,117 @@ internal class DesktopVoiceController(
             }
             publishDone("", Outcome("Playing " + label(picked), undo = { actions.previous() }))
         }
+    }
+
+    // ── Wake word (WAKE W4 hook) ─────────────────────────────────────────────────────────────────
+
+    /** The listener heard the wake word; the tail keeps recording on the same open mic. Single-flight with the hotkey. */
+    fun onWake(fire: WakeFire) {
+        if (!config.enabled()) return fire.tail.release()
+        synchronized(lock) {
+            if (busy) return fire.tail.release()
+            busy = true
+            cancelled = false
+            tapWindowMillis = 0L
+            listenStartNanos = 0L
+            sessionId++
+        }
+        val mine = sessionId
+        job = scope.launch { runWake(fire) }
+        watchdog = scope.launch {
+            delay(watchdogMillis)
+            if (sessionId == mine) forceIdle("watchdog")
+        }
+    }
+
+    private suspend fun runWake(fire: WakeFire) {
+        var ducked = false
+        val duck = { on: Boolean -> runCatching { actions.duckPlayback(on) }; ducked = on }
+        try {
+            val program = withContext(Dispatchers.IO) { findProgram(config.sidecarExe()) }
+            val model = withContext(Dispatchers.IO) { findModel(config.modelDir()) }
+            if (program == null || model == null) {
+                fire.tail.release()
+                return fail(if (program == null) VoiceErrors.PROGRAM_MISSING else VoiceErrors.MODEL_MISSING)
+            }
+            DesktopWakeStats.recordFired()
+            startEscWatcher()
+            duck(true)
+            _state.value = DesktopVoiceState.Listening // no tick: the owner is already speaking and the mic is open
+            val first = fire.tail.record(MAX_RECORD_MILLIS, WAKE_END_SILENCE_MILLIS).getOrDefault(ShortArray(0))
+            duck(false)
+            if (cancelled || !currentCoroutineContext().isActive) return
+            val clip = WakeSession.joinClips(fire.preRoll, first)
+            if (clip == null) {
+                DesktopWakeStats.recordRejected()
+                return reset()
+            }
+            _state.value = DesktopVoiceState.Thinking
+            val recognizer = recognizerFactory(program, model)
+            val heard = recognizer.transcribe(clip).getOrElse { return fail(codeOf(it)) }
+            if (cancelled || !currentCoroutineContext().isActive) return
+            val presets = wakePresets()
+            var decision = WakeSession.decide(heard, wakeAliases(), presets)
+            if (decision is WakeDecision.NeedMore) { // nothing after the wake word: listen once more, no wake check
+                runCatching { tick() }
+                duck(true)
+                _state.value = DesktopVoiceState.Listening
+                val more = fire.tail.record(WAKE_MORE_MILLIS, WAKE_END_SILENCE_MILLIS).getOrDefault(ShortArray(0))
+                duck(false)
+                if (cancelled || !currentCoroutineContext().isActive) return
+                val clip2 = WakeSession.joinClips(ShortArray(0), more) ?: return reset()
+                _state.value = DesktopVoiceState.Thinking
+                decision = WakeSession.decideRest(recognizer.transcribe(clip2).getOrElse { return fail(codeOf(it)) }, presets)
+            }
+            fire.tail.release()
+            when (val d = decision) {
+                WakeDecision.Rejected -> {
+                    DesktopWakeStats.recordRejected()
+                    return reset()
+                }
+                WakeDecision.NeedMore -> return reset()
+                is WakeDecision.Preset -> {
+                    DesktopWakeStats.recordVerified()
+                    val command = DesktopVoiceCommandParser.parse(d.preset.command, safePlaylistNames())
+                    val outcome = execute(command)
+                    DesktopTrackLog.log("voice command handled")
+                    if (d.preset.silent && command != VoiceCommand.Unknown && outcome.choices.isEmpty()) {
+                        runCatching { tick() }
+                        return reset()
+                    }
+                    publishDone(d.preset.trigger, outcome)
+                }
+                is WakeDecision.Normal -> {
+                    DesktopWakeStats.recordVerified()
+                    val outcome = execute(DesktopVoiceCommandParser.parse(d.rest, safePlaylistNames()))
+                    DesktopTrackLog.log("voice command handled")
+                    publishDone(d.rest, outcome)
+                }
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            fail("unexpected")
+        } finally {
+            fire.tail.release()
+            if (ducked) duck(false)
+        }
+    }
+
+    /** Transcribes each enrollment take in turn and returns what [WakeAliasLearner] finds; empty if voice is not set up. */
+    suspend fun learnWakeAliases(takes: List<ShortArray>): List<String> = try {
+        val program = withContext(Dispatchers.IO) { findProgram(config.sidecarExe()) }
+        val model = withContext(Dispatchers.IO) { findModel(config.modelDir()) }
+        if (program == null || model == null) {
+            emptyList()
+        } else {
+            val recognizer = recognizerFactory(program, model)
+            WakeAliasLearner.learn(takes.mapNotNull { recognizer.transcribe(WakeSession.padForRecognizer(it)).getOrNull() })
+        }
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        emptyList()
     }
 
     // ── The session ──────────────────────────────────────────────────────────────────────────────
@@ -853,6 +969,10 @@ internal class DesktopVoiceController(
 
     companion object {
         const val MAX_RECORD_MILLIS = 12_000
+
+        /** WAKE W4 hook: quiet that ends the owner's sentence after the wake word, and the extra listen if nothing followed. */
+        const val WAKE_END_SILENCE_MILLIS = 900
+        const val WAKE_MORE_MILLIS = 6_000
 
         /** P09: a key-down this long after the last key event, with no key-up between, counts as a new press. */
         const val KEY_STALE_MILLIS = 2_500L
