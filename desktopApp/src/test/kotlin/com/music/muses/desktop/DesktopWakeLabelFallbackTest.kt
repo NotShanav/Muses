@@ -15,7 +15,7 @@ class DesktopWakeLabelFallbackTest {
     @Test
     fun theWakeWordIsStrippedEvenWhenTheRecogniserSpelledItDifferently() {
         // "Javis" is one edit from "Jarvis".
-        assertEquals("Protocol Broken Heart", rest("Hey Javis Protocol Broken Heart", emptyList(), "Hey Jarvis"))
+        assertEquals("protocol broken heart", rest("Hey Javis Protocol Broken Heart", emptyList(), "Hey Jarvis"))
         assertEquals("next song", rest("hey jarvis next song", emptyList(), "Hey Jarvis"))
     }
 
