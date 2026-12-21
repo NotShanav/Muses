@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.music.muses.data.model.Song
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -59,11 +60,13 @@ internal object WakeSettingsLogic {
             "Many rejected: lower the sensitivity. Many \"nothing happened\": raise it or re-train."
 
     /** One plain line about where the wake word stands. */
-    fun statusLine(voiceOn: Boolean, model: WakeModel?, label: String): String {
+    fun statusLine(voiceOn: Boolean, model: WakeModel?, label: String, muted: Boolean = false): String {
         if (!voiceOn) {
             return "Voice commands are off, so the wake word is not listening. Turn them on in the Voice commands category."
         }
         if (model == null) return "Not set up yet. Press Set up wake word and say it 6 times."
+        // WAKE X1 hook: muted from the tray menu or here.
+        if (muted) return "Muted, so it is not listening. Press Unmute, or use the tray menu."
         val name: String = label.trim().ifBlank { DEFAULT_NAME }
         return if (model.aliases.isEmpty()) {
             "Ready. Listening for \"$name\". The speech check is off (no spoken form was learned), " +
@@ -109,6 +112,9 @@ internal object WakeSettingsLogic {
     /** Save needs both validation messages to be null. */
     fun canSavePreset(triggerMessage: String?, commandMessage: String?): Boolean =
         triggerMessage == null && commandMessage == null
+
+    /** WAKE X1: with a picked song there is no typed command to check. */
+    fun commandMessageFor(hasSong: Boolean, typedMessage: String?): String? = if (hasSong) null else typedMessage
 
     /** A message under a field is shown only once something was typed (an empty field is just not saved). */
     fun shownMessage(text: String, message: String?): String? = if (text.isBlank()) null else message
@@ -168,16 +174,20 @@ internal fun DesktopWakeSettingsRows(
     val voiceOn by DesktopVoiceSettings.enabled.collectAsState()
     val model by DesktopWakeSettings.model.collectAsState()
     val label by DesktopWakeSettings.phraseLabel.collectAsState()
+    val muted by DesktopWakeSettings.muted.collectAsState() // WAKE X1 hook
     var showEnroll: Boolean by remember { mutableStateOf(false) }
     var confirmRemove: Boolean by remember { mutableStateOf(false) }
 
     if (rowVisible("Wake word status", "Set up, re-train or remove your wake word")) {
-        WakeBlock("Wake word status", WakeSettingsLogic.statusLine(voiceOn, model, label)) {
+        WakeBlock("Wake word status", WakeSettingsLogic.statusLine(voiceOn, model, label, muted)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { showEnroll = true }) {
                     Text(if (model == null) "Set up wake word" else "Re-train")
                 }
                 if (model != null) {
+                    OutlinedButton(onClick = { DesktopWakeSettings.toggleMuted() }) { // WAKE X1 hook
+                        Text(if (muted) "Unmute" else "Mute")
+                    }
                     if (confirmRemove) {
                         OutlinedButton(onClick = {
                             DesktopWakeSettings.setModel(null)
@@ -311,7 +321,7 @@ private fun WakePresetsBlock(
                 Column(Modifier.weight(1f)) {
                     Text(p.trigger, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        (if (p.silent) "Silent: " else "") + p.command,
+                        WakeSongPick.summary(p), // WAKE X1 hook: a picked song reads "plays Title - Artist"
                         color = DesktopSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -361,9 +371,13 @@ private fun WakePresetDialog(
     var trigger: String by remember { mutableStateOf(existing?.trigger.orEmpty()) }
     var command: String by remember { mutableStateOf(existing?.command.orEmpty()) }
     var silent: Boolean by remember { mutableStateOf(existing?.silent ?: true) }
+    // WAKE X1 hook: a picked song replaces the typed command.
+    var song: Song? by remember { mutableStateOf<Song?>(existing?.let { WakeSongPick.songOf(it) }) }
+    var picking: Boolean by remember { mutableStateOf(false) }
 
     val triggerMessage: String? = WakePresetValidation.trigger(trigger, all, existing?.id)
-    val commandMessage: String? = WakePresetValidation.command(command, playlistNames())
+    val commandMessage: String? =
+        WakeSettingsLogic.commandMessageFor(song != null, WakePresetValidation.command(command, playlistNames()))
     val canSave: Boolean = WakeSettingsLogic.canSavePreset(triggerMessage, commandMessage)
     val triggerShown: String? = WakeSettingsLogic.shownMessage(trigger, triggerMessage)
     val commandShown: String? = WakeSettingsLogic.shownMessage(command, commandMessage)
@@ -384,16 +398,33 @@ private fun WakePresetDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = command,
-                    onValueChange = { v: String -> command = v.take(200) },
-                    singleLine = true,
-                    label = { Text("Command text") },
-                    placeholder = { Text("play Back in Black by AC/DC") },
-                    isError = commandShown != null,
-                    supportingText = { if (commandShown != null) Text(commandShown) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                val picked: Song? = song
+                if (picked != null) {
+                    Text("Plays this song", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        WakeSongPick.rowLabel(picked),
+                        color = DesktopSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { picking = true }) { Text("Change song") }
+                        TextButton(onClick = { song = null }) { Text("Type a command instead") }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = command,
+                        onValueChange = { v: String -> command = v.take(200) },
+                        singleLine = true,
+                        label = { Text("Command text") },
+                        placeholder = { Text("play Back in Black by AC/DC") },
+                        isError = commandShown != null,
+                        supportingText = { if (commandShown != null) Text(commandShown) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { picking = true }) { Text("Pick a song") }
+                    WakeNote("Picking a song plays exactly that song, with no \"Did you mean\" question.")
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -412,21 +443,30 @@ private fun WakePresetDialog(
             TextButton(
                 enabled = canSave,
                 onClick = {
-                    DesktopWakePresets.upsert(
-                        WakePreset(
-                            id = existing?.id ?: DesktopWakePresets.newId(),
-                            trigger = trigger.trim(),
-                            command = command.trim(),
-                            silent = silent,
-                            enabled = existing?.enabled ?: true,
-                        ),
+                    val base = WakePreset(
+                        id = existing?.id ?: DesktopWakePresets.newId(),
+                        trigger = trigger.trim(),
+                        command = command.trim(),
+                        silent = silent,
+                        enabled = existing?.enabled ?: true,
                     )
+                    DesktopWakePresets.upsert(WakeSongPick.withSong(base, song, command))
                     onClose()
                 },
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
+
+    if (picking) {
+        WakeSongPickerDialog(
+            onPick = { chosen: Song ->
+                song = chosen
+                picking = false
+            },
+            onClose = { picking = false },
+        )
+    }
 }
 
 // ── Enroll dialog ────────────────────────────────────────────────────────────────────────────

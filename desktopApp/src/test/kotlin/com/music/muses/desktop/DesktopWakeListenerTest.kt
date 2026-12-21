@@ -78,7 +78,7 @@ class DesktopWakeListenerTest {
             onFire = { f -> fired.set(f) },
             scannerFactory = { _, _ -> scanner },
             openLine = {
-                val l = ChunkLine(loudChunks = 5, totalChunks = 400)
+                val l = ChunkLine(loudChunks = 10, totalChunks = 400)
                 lines.add(l)
                 l
             },
@@ -92,8 +92,9 @@ class DesktopWakeListenerTest {
         // While the tail is out the listener does not read, so the feeds stay at 3.
         val tail: Result<ShortArray> = fire.tail.record(12_000, 900)
         assertTrue(tail.isSuccess)
-        // chunks 4 and 5 loud, then nine quiet chunks reach 900 ms of silence
-        assertEquals(11 * 1600, tail.getOrNull()!!.size)
+        // WAKE X2: chunks 4 to 10 are loud (the first three are the warm-up and are not judged), then nine quiet
+        // chunks reach 900 ms of silence
+        assertEquals(16 * 1600, tail.getOrNull()!!.size)
         assertEquals(3, scanner.feeds.get())
         assertEquals(1, lines.size)
         fire.tail.release()
@@ -102,6 +103,48 @@ class DesktopWakeListenerTest {
         assertEquals(1, lines.size)
         job.cancelAndJoin()
         assertTrue(lines.all { l -> l.closed })
+    }
+
+    @Test
+    fun aWakeWordWithNothingAfterItWaitsTheGraceOnceAndEnds() = runBlocking {
+        val fired = AtomicReference<WakeFire?>(null)
+        val listener = DesktopWakeListener(
+            config = config(),
+            onFire = { f -> fired.set(f) },
+            scannerFactory = { _, _ -> FakeScanner(fireOnFeed = 3) },
+            openLine = { ChunkLine(loudChunks = 3, totalChunks = 400) },
+            retryMillis = 20L,
+        )
+        val job = CoroutineScope(Dispatchers.Default).launch { listener.run() }
+        withTimeout(5_000) { while (fired.get() == null) delay(5) }
+        val fire: WakeFire = fired.get()!!
+        val tail: Result<ShortArray> = fire.tail.record(12_000, 900)
+        assertTrue(tail.isSuccess)
+        // No speech after the wake word: it ends at the 4 s grace (40 chunks), not after 900 ms of quiet.
+        assertEquals(40 * 1600, tail.getOrNull()!!.size)
+        fire.tail.release()
+        job.cancelAndJoin()
+    }
+
+    @Test
+    fun theFadingEndOfTheWakeWordIsNotTakenAsTheCommand() = runBlocking {
+        val fired = AtomicReference<WakeFire?>(null)
+        val listener = DesktopWakeListener(
+            config = config(),
+            onFire = { f -> fired.set(f) },
+            scannerFactory = { _, _ -> FakeScanner(fireOnFeed = 3) },
+            // loud through chunk 5: the first two tail chunks are still the wake word fading out
+            openLine = { ChunkLine(loudChunks = 5, totalChunks = 400) },
+            retryMillis = 20L,
+        )
+        val job = CoroutineScope(Dispatchers.Default).launch { listener.run() }
+        withTimeout(5_000) { while (fired.get() == null) delay(5) }
+        val fire: WakeFire = fired.get()!!
+        val tail: Result<ShortArray> = fire.tail.record(12_000, 900)
+        assertTrue(tail.isSuccess)
+        assertEquals(40 * 1600, tail.getOrNull()!!.size)
+        fire.tail.release()
+        job.cancelAndJoin()
     }
 
     @Test

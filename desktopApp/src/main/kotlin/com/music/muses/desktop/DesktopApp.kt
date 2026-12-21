@@ -3188,6 +3188,7 @@ fun MusesDesktopApp() {
     DisposableEffect(voiceController) {
         DesktopVoiceRuntime.controller.value = voiceController
         DesktopWakeRuntime.isPlaying = { playbackEngine.state.value.isPlaying } // WAKE W5 hook: W4 deferred this
+        DesktopWakePickSources.accountPlaylists = { currentVoiceUserPlaylists() } // WAKE X1 hook: playlists for the song picker
         voiceController.start()
         onDispose {
             voiceController.stop()

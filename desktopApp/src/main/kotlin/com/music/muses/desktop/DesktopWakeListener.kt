@@ -44,6 +44,11 @@ internal object WakeListenerMath {
     const val RETRY_MILLIS: Long = 10_000L
     /** A later tail call with no speech at all gives up after this long. */
     const val NO_SPEECH_GRACE_MILLIS: Int = 4_000
+    /**
+     * WAKE X2: the first [WakeTail.record] ignores this much audio right after the hit when it decides whether the
+     * owner has started the command, so the fading end of the wake word does not count as the command.
+     */
+    const val TAIL_WARMUP_MILLIS: Int = 300
     const val RELEASE_TIMEOUT_MILLIS: Long = 90_000L
 
     fun threshold(model: WakeModel, sensitivity: Float, mode: WakePlayingMode, playing: Boolean): Float {
@@ -192,8 +197,10 @@ internal class DesktopWakeListener(
         override suspend fun record(maxMillis: Int, endpointSilenceMillis: Int): Result<ShortArray> =
             withContext(Dispatchers.IO) {
                 if (closed) return@withContext Result.failure(VoiceException(VoiceErrors.RECORD_FAILED, "released"))
-                // The first call starts right after the wake word, so speech is taken as already heard.
-                val tracker = WakeEndpoint(seedSpeech = calls == 0)
+                // WAKE X2: no speech is taken as heard. The first call waits for the command itself (up to the grace),
+                // then ends after the quiet that follows it, so "hey muses" + a pause + the command is ONE listen.
+                val warmup: Int = if (calls == 0) WakeListenerMath.TAIL_WARMUP_MILLIS else 0
+                val tracker = WakeEndpoint(seedSpeech = false)
                 calls++
                 try {
                     val parts = ArrayList<ShortArray>()
@@ -207,7 +214,7 @@ internal class DesktopWakeListener(
                         if (n <= 0) break
                         val native: ShortArray = VoiceAudio.bytesToShorts(chunk, n)
                         val millis: Int = (native.size.toLong() * 1000L / rate.toLong()).toInt()
-                        tracker.update(VoiceAudio.rms(native, 0, native.size), millis)
+                        if (elapsed >= warmup) tracker.update(VoiceAudio.rms(native, 0, native.size), millis)
                         val pcm: ShortArray = VoiceAudio.resampleTo16k(native, rate)
                         parts.add(pcm)
                         total += pcm.size

@@ -33,6 +33,8 @@ internal object DesktopTrayMenu {
     // EDGE 3 hook: side panel entries.
     private const val ID_EDGE_TOGGLE = 13
     private const val ID_EDGE_SHOW = 14
+    // WAKE X1 hook: mute / unmute the wake word listener.
+    private const val ID_WAKE_MUTE = 15
 
     private val lock = Any()
 
@@ -56,6 +58,10 @@ internal object DesktopTrayMenu {
     private var edgeToggle: (() -> Unit)? = null
     private var edgeShow: (() -> Unit)? = null
     private var edgePanelOn = false
+
+    // WAKE X1 hook: null while the wake word is off or not enrolled (then the menu is exactly as before).
+    private var wakeToggle: (() -> Unit)? = null
+    private var wakeMuted = false
 
     /** Told to the host so it knows the menu it holds has gone stale. */
     private var onLayoutChanged: (Int) -> Unit = {}
@@ -94,6 +100,17 @@ internal object DesktopTrayMenu {
             edgeToggle = toggle
             edgeShow = show
             edgePanelOn = panelOn
+            ++revision
+        }
+        onLayoutChanged(rev)
+    }
+
+    // WAKE X1 hook: "Mute wake word" / "Unmute wake word" under the side panel entries; null removes it.
+    fun setWakeMute(toggle: (() -> Unit)?, muted: Boolean) {
+        val rev = synchronized(lock) {
+            if (toggle == null && wakeToggle == null) return
+            wakeToggle = toggle
+            wakeMuted = muted
             ++revision
         }
         onLayoutChanged(rev)
@@ -179,6 +196,17 @@ internal object DesktopTrayMenu {
                 if (edgePanelOn) edgeShow?.let { show ->
                     add(Entry(ID_EDGE_SHOW, label = DesktopStrings["edge_tray_show", "Show panel now"], icon = "go-next", action = show))
                 }
+            }
+            // WAKE X1 hook
+            wakeToggle?.let { toggle ->
+                add(
+                    Entry(
+                        ID_WAKE_MUTE,
+                        label = if (wakeMuted) "Unmute wake word" else "Mute wake word",
+                        icon = if (wakeMuted) "audio-input-microphone-muted" else "audio-input-microphone",
+                        action = toggle,
+                    ),
+                )
             }
             // WEB 1 hook
             openWeb?.let { add(Entry(ID_OPEN_WEB, label = DesktopStrings["web_open", "Open Muses Web"], icon = "web-browser", action = it)) }

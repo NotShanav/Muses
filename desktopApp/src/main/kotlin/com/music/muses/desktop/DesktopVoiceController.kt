@@ -546,18 +546,9 @@ internal class DesktopVoiceController(
             val heard = recognizer.transcribe(clip).getOrElse { return fail(codeOf(it)) }
             if (cancelled || !currentCoroutineContext().isActive) return
             val presets = wakePresets()
-            var decision = WakeSession.decide(heard, wakeAliases(), presets)
-            if (decision is WakeDecision.NeedMore) { // nothing after the wake word: listen once more, no wake check
-                runCatching { tick() }
-                duck(true)
-                _state.value = DesktopVoiceState.Listening
-                val more = fire.tail.record(WAKE_MORE_MILLIS, WAKE_END_SILENCE_MILLIS).getOrDefault(ShortArray(0))
-                duck(false)
-                if (cancelled || !currentCoroutineContext().isActive) return
-                val clip2 = WakeSession.joinClips(ShortArray(0), more) ?: return reset()
-                _state.value = DesktopVoiceState.Thinking
-                decision = WakeSession.decideRest(recognizer.transcribe(clip2).getOrElse { return fail(codeOf(it)) }, presets)
-            }
+            // WAKE X2: one listen, one think. The tail already waited for the command, so a wake word with nothing
+            // after it just ends quietly (NeedMore below); there is no second "Listening" and no beep.
+            val decision = WakeSession.decide(heard, wakeAliases(), presets)
             fire.tail.release()
             when (val d = decision) {
                 WakeDecision.Rejected -> {
@@ -567,6 +558,20 @@ internal class DesktopVoiceController(
                 WakeDecision.NeedMore -> return reset()
                 is WakeDecision.Preset -> {
                     DesktopWakeStats.recordVerified()
+                    // WAKE X1 hook: a preset with a picked song plays exactly that song, with no search and no choices.
+                    val pinned: VoiceSong? = WakeSongPick.voiceSongOf(d.preset)
+                    if (pinned != null) {
+                        runCatching { actions.playSong(pinned) }.onSuccess {
+                            session.rememberPlayed(VoiceRef(VoiceEntityKind.SONG, pinned.title, pinned.videoId))
+                        }
+                        DesktopTrackLog.log("voice command handled")
+                        if (d.preset.silent) {
+                            runCatching { tick() }
+                            return reset()
+                        }
+                        publishDone(d.preset.trigger, Outcome("Playing " + label(pinned), undo = { actions.previous() }))
+                        return
+                    }
                     val command = DesktopVoiceCommandParser.parse(d.preset.command, safePlaylistNames())
                     val outcome = execute(command)
                     DesktopTrackLog.log("voice command handled")
@@ -970,9 +975,8 @@ internal class DesktopVoiceController(
     companion object {
         const val MAX_RECORD_MILLIS = 12_000
 
-        /** WAKE W4 hook: quiet that ends the owner's sentence after the wake word, and the extra listen if nothing followed. */
+        /** WAKE W4 hook: quiet that ends the owner's sentence after the wake word. */
         const val WAKE_END_SILENCE_MILLIS = 900
-        const val WAKE_MORE_MILLIS = 6_000
 
         /** P09: a key-down this long after the last key event, with no key-up between, counts as a new press. */
         const val KEY_STALE_MILLIS = 2_500L

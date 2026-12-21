@@ -22,6 +22,12 @@ internal data class WakePreset(
     /** True: show nothing but a short tick when it runs. */
     val silent: Boolean = true,
     val enabled: Boolean = true,
+    // WAKE X1 hook: a song picked from search or a playlist. When [songId] is set the preset plays exactly this
+    // song and never asks "Did you mean...?"; [command] then only holds the readable "play X by Y" text.
+    val songId: String? = null,
+    val songTitle: String = "",
+    val songArtist: String = "",
+    val songThumb: String? = null,
 )
 
 /** Pure JSON helpers (testable without storage). Bad data is an empty list, never an exception. */

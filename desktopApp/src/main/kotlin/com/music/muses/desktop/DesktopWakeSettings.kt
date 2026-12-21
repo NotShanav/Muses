@@ -25,6 +25,8 @@ internal object DesktopWakeSettings {
     private val _playingMode = MutableStateFlow(parseMode(persistence.string(KEY_PLAYING_MODE, "")))
     private val _phraseLabel = MutableStateFlow(persistence.string(KEY_PHRASE_LABEL, DEFAULT_LABEL).ifBlank { DEFAULT_LABEL })
     private val _model = MutableStateFlow<WakeModel?>(WakeModelStore.load())
+    // WAKE X1 hook: muted = the listener is stopped without turning the wake word off (tray menu and Settings).
+    private val _muted = MutableStateFlow(persistence.boolean(KEY_MUTED, false))
 
     val enabled: StateFlow<Boolean> = _enabled
     val sensitivity: StateFlow<Float> = _sensitivity
@@ -33,11 +35,36 @@ internal object DesktopWakeSettings {
     val phraseLabel: StateFlow<String> = _phraseLabel
     /** Loaded from the model file; null = not enrolled. */
     val model: StateFlow<WakeModel?> = _model
+    /** True while the owner has muted the wake word. Saved, so a restart does not silently start listening. */
+    val muted: StateFlow<Boolean> = _muted
+
+    init {
+        syncTray()
+    }
 
     fun setEnabled(v: Boolean) {
         persistence.saveBoolean(KEY_ENABLED, v)
         _enabled.value = v
         refreshRuntime()
+        syncTray()
+    }
+
+    fun setMuted(v: Boolean) {
+        persistence.saveBoolean(KEY_MUTED, v)
+        _muted.value = v
+        refreshRuntime()
+        syncTray()
+    }
+
+    fun toggleMuted() {
+        setMuted(!_muted.value)
+    }
+
+    /** The tray entry exists only while there is something to mute: the wake word is on and enrolled. */
+    private fun syncTray() {
+        val available: Boolean = _enabled.value && _model.value != null
+        val toggle: (() -> Unit)? = if (available) ({ toggleMuted() }) else null
+        runCatching { DesktopTrayMenu.setWakeMute(toggle, _muted.value) }
     }
 
     fun setSensitivity(v: Float) {
@@ -67,6 +94,7 @@ internal object DesktopWakeSettings {
             _model.value = m
         }
         refreshRuntime()
+        syncTray()
     }
 
     private fun refreshRuntime() {
@@ -84,6 +112,7 @@ internal object DesktopWakeSettings {
     private const val KEY_SENSITIVITY = "wake_sensitivity"
     private const val KEY_PLAYING_MODE = "wake_playing_mode"
     private const val KEY_PHRASE_LABEL = "wake_phrase_label"
+    private const val KEY_MUTED = "wake_muted"
 }
 
 /** Fired = the detector heard it. Verified = Parakeet agreed. Rejected = Parakeet disagreed. Missed = owner said it was missed. */

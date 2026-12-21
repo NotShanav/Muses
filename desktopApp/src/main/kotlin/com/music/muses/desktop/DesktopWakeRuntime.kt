@@ -24,8 +24,8 @@ internal object DesktopWakeRuntime {
     private var runningModel: WakeModel? = null
 
     /** True when all three switches allow the listener to run. Pure given the three values. */
-    internal fun shouldRun(voiceEnabled: Boolean, wakeEnabled: Boolean, model: WakeModel?): Boolean =
-        voiceEnabled && wakeEnabled && model != null
+    internal fun shouldRun(voiceEnabled: Boolean, wakeEnabled: Boolean, model: WakeModel?, muted: Boolean = false): Boolean =
+        voiceEnabled && wakeEnabled && model != null && !muted // WAKE X1 hook: muted stops the listener
 
     /** Starts or stops the listener from the three switches. Safe to call often. */
     fun refresh() {
@@ -35,6 +35,7 @@ internal object DesktopWakeRuntime {
                 DesktopVoiceSettings.enabled.value,
                 DesktopWakeSettings.enabled.value,
                 model,
+                DesktopWakeSettings.muted.value, // WAKE X1 hook
             )
             if (!run) {
                 stopLocked()

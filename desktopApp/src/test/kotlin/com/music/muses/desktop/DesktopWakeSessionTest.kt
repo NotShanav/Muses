@@ -236,17 +236,56 @@ class DesktopWakeSessionTest {
         }
     }
 
+    // WAKE X1: a preset with a picked song plays exactly that song and never asks which one.
     @Test
-    fun wakeWordAloneListensOnceMoreAfterATick() {
+    fun pinnedSongPresetPlaysThatSongWithoutAsking() {
+        val preset = WakePreset(
+            "a", "daddy's home", "play Back in Black by AC/DC", silent = true,
+            songId = "abcdefghijk", songTitle = "Back in Black", songArtist = "AC/DC",
+        )
+        val rig = Rig(listOf("hey muses daddys home"), presets = listOf(preset))
+        try {
+            rig.controller.onWake(WakeFire(loud, FakeTail(loud)))
+            awaitUntil("song played") { rig.calls.list.contains("play:abcdefghijk") }
+            awaitIdle(rig)
+            assertEquals(listOf("play:abcdefghijk"), rig.calls.list.toList())
+            assertFalse(shown(rig))
+            assertEquals(1, rig.ticks.get())
+        } finally {
+            rig.close()
+        }
+    }
+
+    @Test
+    fun loudPinnedSongPresetShowsWhatIsPlaying() {
+        val preset = WakePreset(
+            "a", "daddy's home", "play Back in Black by AC/DC", silent = false,
+            songId = "abcdefghijk", songTitle = "Back in Black", songArtist = "AC/DC",
+        )
+        val rig = Rig(listOf("hey muses daddys home"), presets = listOf(preset))
+        try {
+            rig.controller.onWake(WakeFire(loud, FakeTail(loud)))
+            awaitUntil("done shown") { shown(rig) }
+            assertEquals(listOf("play:abcdefghijk"), rig.calls.list.toList())
+            assertEquals(0, rig.ticks.get())
+        } finally {
+            rig.close()
+        }
+    }
+
+    @Test
+    fun wakeWordAloneEndsQuietlyAfterOneListenWithNoSecondListenAndNoTick() {
         val rig = Rig(listOf("hey muses", "next song"))
         try {
             val tail = FakeTail(loud)
             rig.controller.onWake(WakeFire(loud, tail))
-            awaitUntil("done shown") { shown(rig) }
-            assertEquals(2, tail.records.get())
-            assertEquals(1, rig.ticks.get())
-            assertEquals(listOf("next"), rig.calls.list.toList())
-            assertTrue(tail.released.get())
+            awaitUntil("released") { tail.released.get() }
+            awaitIdle(rig)
+            assertEquals(1, tail.records.get())
+            assertEquals(0, rig.ticks.get())
+            assertFalse(shown(rig))
+            assertTrue(rig.calls.list.isEmpty())
+            assertEquals(listOf(true, false), rig.calls.ducks.toList())
         } finally {
             rig.close()
         }
