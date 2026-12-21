@@ -2318,6 +2318,24 @@ fun MusesDesktopApp() {
         if (added.isNotEmpty()) homeState = UiState.Success(existing + added)
     }
 
+    // Plays from other devices: re-read the account's history while the app is open, and at
+    // once when the window regains focus. A failed read keeps what is already on screen.
+    val historyWindowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(youtubeSignedIn, sessionRevision, historyWindowFocused, destination == DesktopDestination.HISTORY) {
+        while (youtubeSignedIn && youtubeSourceEnabled) {
+            if (destination == DesktopDestination.HISTORY) {
+                DesktopSearchClient.history().onSuccess { remoteHistory = it }
+            }
+            val generation = homeGeneration
+            YtMusicRepository.homeRecentlyPlayed().onSuccess { shelf ->
+                if (shelf != null && generation == homeGeneration && homeState is UiState.Success) {
+                    publishHomeShelves(listOf(shelf), prepend = true)
+                }
+            }
+            delay(if (historyWindowFocused) 30_000L else 90_000L)
+        }
+    }
+
     /**
      * The phone's Home: the core feed, the account's own Recently Played at its head, and the
      * supplementary browse feeds, all asked for at once and laid down as each lands. Signed out
@@ -2901,6 +2919,7 @@ fun MusesDesktopApp() {
         onShare = ::shareSong,
     )
 
+    LaunchedEffect(Unit) { DesktopEdgePanel.mode.collect { com.music.muses.ui.player.sidePanelPlayer = it } }
     // What the shared player reads as settings, kept in step with the window's own.
     SideEffect {
         DesktopPlayerSettings.animatedCanvas.value = animatedCanvas
@@ -4663,7 +4682,8 @@ private fun DesktopTopBar(
                 val tabPress = remember { List(tabs.size) { MutableInteractionSource() } } // LIQUID L4 hook
                 val tabPressStates = tabPress.map { it.collectIsPressedAsState().value } // LIQUID L4 hook
                 val navPressed = tabPressStates.any { it } // LIQUID L4 hook
-                Box(
+                // A narrow bar has no room for both: the open search field replaces the tabs.
+                if (!(narrow && searchOpen)) Box(
                     Modifier.height(40.dp.forTouch())
                         .then( // LIQUID L4 hook: the tab group is one liquid piece; the selector is a second piece that fuses with it
                             if (liquidChrome) Modifier.liquidSurface(DesktopLiquidChrome.NAV_ID, DesktopLiquidChrome.CAPSULE_DP.dp, DesktopLiquidChrome.MERGE_DP.dp)

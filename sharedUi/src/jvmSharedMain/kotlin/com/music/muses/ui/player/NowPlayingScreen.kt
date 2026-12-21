@@ -476,8 +476,11 @@ fun fullBleedArtworkAvailable(windowWidth: Dp): Boolean =
  * Whether a player given the whole of a window this wide is still narrow enough
  * to run its artwork edge to edge.
  */
+/** Set by the desktop side panel, which wants the phone layout at any width. */
+var sidePanelPlayer by androidx.compose.runtime.mutableStateOf(false)
+
 private fun playerFillsWindow(windowWidth: Dp): Boolean =
-    windowWidth <= PLAYER_MAX_WIDTH + PLAYER_GUTTER * 2
+    sidePanelPlayer || windowWidth <= PLAYER_MAX_WIDTH + PLAYER_GUTTER * 2
 
 /**
  * Whether the player is tablet-sized — see [TABLET_PLAYER_MIN_WIDTH].
@@ -1211,6 +1214,7 @@ fun NowPlayingScreen(
     // still-art full-bleed preference. Other providers and static artwork keep
     // answering to that preference exactly as before.
     val heroMode = spotifyCanvasOnPhone ||
+        sidePanelPlayer ||
         (fullBleedArt && playerFillsWindow(windowWidth))
 
     // Whether there's a still image to blow out — a placeholder tile is a card

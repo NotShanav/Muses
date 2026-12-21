@@ -486,6 +486,22 @@ object InnertubeParser {
                         parseResponsiveListItem(renderer as? JsonObject, pageCredit)
                             ?.let { out[it.videoId] = it }
                     }
+                    // Podcast episodes use their own two-line row.
+                    (node["musicMultiRowListItemRenderer"] as? JsonObject)?.let { row ->
+                        val id = row.o("onTap").findString("videoId")
+                        val title = row.o("title").runs()
+                        if (id != null && title.isNotBlank()) {
+                            out[id] = Song(
+                                videoId = id,
+                                title = title,
+                                artist = pageCredit.artistName ?: "Podcast",
+                                thumbnailUrl = row.o("thumbnail").o("musicThumbnailRenderer")
+                                    .o("thumbnail").a("thumbnails").best(),
+                                durationText = row.o("playbackProgress").o("musicPlaybackProgressRenderer")
+                                    .o("durationText").a("runs")?.lastOrNull().s("text")?.trim(),
+                            )
+                        }
+                    }
                     node.values.forEach(::walk)
                 }
                 is JsonArray -> node.forEach(::walk)

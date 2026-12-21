@@ -721,3 +721,10 @@ Push, read the compile log, try export then import twice and check the second sa
 **Files:** `DesktopWakeVerifier.kt`, `DesktopWakeSession.kt`, `DesktopVoiceController.kt` (includes X1 and X2), tests: new `DesktopWakeLabelFallbackTest.kt` (7), `DesktopWakeSessionTest.kt` (Rig passes `wakeLabel = { "" }`).
 **Unsure:** only helps if the typed name is what the owner says (a name that differs from the spoken one is not stripped). False alarms are still not filtered in this state; only Re-train with a working speech check does that.
 **Exact next step:** merge X1, X2, X3 in order, CI. Then in Settings read the wake word status line: "speech check is on" or "off". If off after a fresh Re-train with Voice commands ready, send me that, because then the takes are coming back blank from the recogniser and enrollment needs a different way to learn the spoken form.
+
+## Fixes round (not compiled)
+- Podcast rows (musicMultiRowListItemRenderer) now parsed.
+- Narrow top bar: search field replaces nav tabs while open.
+- Side panel player forced edge-to-edge (sidePanelPlayer).
+- Still open: offline art and lyrics for downloads, preloading/caching tabs and Home, scroll smoothness.
+- Recents and History now refresh live (30 s focused, 90 s otherwise, and on focus). Not compiled.
