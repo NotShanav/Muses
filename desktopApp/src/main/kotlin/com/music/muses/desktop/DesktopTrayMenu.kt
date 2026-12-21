@@ -35,6 +35,8 @@ internal object DesktopTrayMenu {
     private const val ID_EDGE_SHOW = 14
     // WAKE X1 hook: mute / unmute the wake word listener.
     private const val ID_WAKE_MUTE = 15
+    // HANDOFF H5 hook: continue what the phone is playing.
+    private const val ID_HANDOFF = 16
 
     private val lock = Any()
 
@@ -62,6 +64,9 @@ internal object DesktopTrayMenu {
     // WAKE X1 hook: null while the wake word is off or not enrolled (then the menu is exactly as before).
     private var wakeToggle: (() -> Unit)? = null
     private var wakeMuted = false
+
+    // HANDOFF H5 hook: null while cross-device sync is off (then the menu is exactly as before).
+    private var handoffContinue: (() -> Unit)? = null
 
     /** Told to the host so it knows the menu it holds has gone stale. */
     private var onLayoutChanged: (Int) -> Unit = {}
@@ -100,6 +105,16 @@ internal object DesktopTrayMenu {
             edgeToggle = toggle
             edgeShow = show
             edgePanelOn = panelOn
+            ++revision
+        }
+        onLayoutChanged(rev)
+    }
+
+    // HANDOFF H5 hook: "Continue from phone" under the player entries; null removes it.
+    fun setHandoff(action: (() -> Unit)?) {
+        val rev = synchronized(lock) {
+            if (action == null && handoffContinue == null) return
+            handoffContinue = action
             ++revision
         }
         onLayoutChanged(rev)
@@ -207,6 +222,10 @@ internal object DesktopTrayMenu {
                         action = toggle,
                     ),
                 )
+            }
+            // HANDOFF H5 hook
+            handoffContinue?.let { go ->
+                add(Entry(ID_HANDOFF, label = "Continue from phone", icon = "phone", action = go))
             }
             // WEB 1 hook
             openWeb?.let { add(Entry(ID_OPEN_WEB, label = DesktopStrings["web_open", "Open Muses Web"], icon = "web-browser", action = it)) }

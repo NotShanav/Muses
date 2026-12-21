@@ -856,7 +856,7 @@ fun MusesDesktopApp() {
     }
 
     /** Opens whatever the queue is currently pointing at. */
-    fun playCurrent(startPlaying: Boolean = true) {
+    fun playCurrent(startPlaying: Boolean = true, startAtMs: Long = 0L) { // HANDOFF H5: startAtMs
         val song = liveQueue.current ?: return
         val artPreviousId = selectedSong?.videoId
         selectedSong = song
@@ -865,7 +865,7 @@ fun MusesDesktopApp() {
         persistence.saveHistory(history)
         // Artwork transition: a click only (fresh press), never auto-advance. Playback never waits on it.
         maybeStartArtTransition(song.videoId, song.thumbnailUrl, artPreviousId, DesktopAdvancedAppearance.config.value.artTransitionMode)
-        playbackEngine.load(song, startPlaying)
+        playbackEngine.load(song, startPlaying, startAtMs)
         partySyncHolder[0]?.onLocalIntent(song.videoId)
         scope.launch { DesktopScrobbling.updateNowPlaying(song) }
     }
@@ -892,7 +892,7 @@ fun MusesDesktopApp() {
     }
 
     /** A song played on its own — from a search row, a shelf card, history. */
-    fun playSong(song: Song, startPlaying: Boolean = true, source: DesktopQueueSource? = null) {
+    fun playSong(song: Song, startPlaying: Boolean = true, source: DesktopQueueSource? = null, startAtMs: Long = 0L) {
         if (partyTrackChangeBlocked()) return
         val tapped = canonicalSong(song).withSource(source)
         val songs = if (DesktopListenTogether.state.value.inParty) {
@@ -903,7 +903,7 @@ fun MusesDesktopApp() {
         }
         liveQueue = DesktopQueue(songs, index = 0)
         preShuffleOrder = emptyList()
-        playCurrent(startPlaying)
+        playCurrent(startPlaying, startAtMs)
     }
 
     /** Takes a captured cookie all the way to a saved account. */
@@ -3221,6 +3221,11 @@ fun MusesDesktopApp() {
         DesktopBudsRuntime.refresh()
         onDispose { DesktopBudsRuntime.shutdown() }
     }
+    // HANDOFF H5 hook: listen for the Muses Handler app only while the saved switch is on.
+    DisposableEffect(Unit) {
+        DesktopHandoffRuntime.refresh()
+        onDispose { DesktopHandoffRuntime.shutdown() }
+    }
 
     // The engine's measured stream, as the player's quality badge and stats line read it.
     LaunchedEffect(playback.streamFormat, playback.streamSourceId) {
@@ -3302,6 +3307,66 @@ fun MusesDesktopApp() {
         liveQueue = edited
         saveQueue()
         partySyncHolder[0]?.onLocalIntent()
+    }
+
+    // HANDOFF H5 hook: "continue from phone". The phone's track is looked up, started near where the
+    // phone is (aimed ahead by how long loads usually take), then checked against the phone's clock
+    // and nudged once or twice if it landed off. Nothing here runs unless a request arrives.
+    LaunchedEffect(Unit) {
+        DesktopHandoffRuntime.continueRequests.collect { snapshot ->
+            runCatching {
+                val startedAt = System.currentTimeMillis()
+                val songs = withContext(Dispatchers.IO) {
+                    HandoffLogic.queries(snapshot).firstNotNullOfOrNull { query ->
+                        DesktopMusicSources.search(query, SearchFilter.SONGS).getOrNull()
+                            ?.mapNotNull { row ->
+                                when (row) {
+                                    is SearchResult.TopTrack -> row.song
+                                    is SearchResult.Track -> row.song
+                                    else -> null
+                                }
+                            }
+                            ?.takeIf { found -> HandoffLogic.pick(found, snapshot) != null }
+                    }.orEmpty()
+                }
+                val song = HandoffLogic.pick(songs, snapshot)
+                if (song == null) {
+                    DesktopPlayerHost.showMessage("Could not find \"${snapshot.title}\" to continue")
+                    return@collect
+                }
+                val loadEstimate = DesktopHandoffSettings.loadEstimateMs()
+                playSong(song, startAtMs = HandoffLogic.startPositionMs(snapshot, System.currentTimeMillis(), loadEstimate))
+                // Wait for audio to really be coming out, then compare with the phone's clock.
+                var playingAt = 0L
+                var waited = 0
+                while (waited < 200) { // up to 20 s
+                    delay(100)
+                    waited++
+                    val state = playbackEngine.state.value
+                    if (state.song?.videoId == song.videoId && state.isPlaying && !state.isLoading && !state.awaitingAudio && state.positionSampledAtNanos > 0L) {
+                        playingAt = System.currentTimeMillis()
+                        break
+                    }
+                }
+                if (playingAt == 0L) return@collect
+                DesktopHandoffSettings.saveLoadEstimateMs(
+                    HandoffLogic.nextLoadEstimateMs(loadEstimate, playingAt - startedAt),
+                )
+                repeat(2) {
+                    val state = playbackEngine.state.value
+                    val actual = state.positionMs + (System.nanoTime() - state.positionSampledAtNanos) / 1_000_000L
+                    val fix = HandoffLogic.correctionMs(snapshot, actual, System.currentTimeMillis())
+                    if (fix != null) {
+                        playbackEngine.seekTo(fix)
+                        delay(1_500)
+                    }
+                }
+                if (DesktopHandoffSettings.pausePhone.value) DesktopHandoffRuntime.sendToPhones("pause")
+            }.onFailure { failure ->
+                if (failure is CancellationException) throw failure
+                DesktopTrackLog.log("handoff: could not continue (${failure::class.java.simpleName})")
+            }
+        }
     }
 
     fun seekPlayer(target: Long) {
@@ -7299,6 +7364,7 @@ private fun DesktopSettingsScreen(
                 val bootOn = DesktopBootSettings.mode.collectAsState().value != BootPlayMode.NEVER
                 val castOn by com.music.muses.desktop.cast.DesktopCastSettings.enabled.collectAsState()
                 val wakeOn by DesktopWakeSettings.enabled.collectAsState() // WAKE W5 hook
+                val handoffOn by DesktopHandoffSettings.enabled.collectAsState() // HANDOFF H5 hook
                 SettingsGroup(
                     DesktopStrings["settings_experimental_art", "Artwork transition"],
                     foldEnabled = artExperimentCfg.artTransitionMode != DesktopArtTransitionMode.OFF,
@@ -7349,6 +7415,12 @@ private fun DesktopSettingsScreen(
                 }
                 SettingsGroup(DesktopStrings["settings_experimental_wake", "Wake word (experimental)"], foldEnabled = wakeOn) { // WAKE W5 hook
                     DesktopWakeSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_handoff", "Cross-device sync (experimental)"], foldEnabled = handoffOn) { // HANDOFF H5 hook
+                    DesktopHandoffSettingsRows(
                         rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
                     )
