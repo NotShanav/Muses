@@ -148,6 +148,7 @@ class DesktopWakeSessionTest {
             escPollMillis = 5L,
             wakeAliases = { listOf("hey muses") },
             wakePresets = { presets },
+            wakeLabel = { "" },
         )
 
         init {

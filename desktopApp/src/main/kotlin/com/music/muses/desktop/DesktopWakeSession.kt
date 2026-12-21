@@ -51,8 +51,8 @@ internal object WakeSession {
     }
 
     /** First pass: the wake word must be there (see [WakeVerifier]). */
-    fun decide(heard: String, aliases: List<String>, presets: List<WakePreset>): WakeDecision {
-        return when (val verdict = WakeVerifier.verify(heard, aliases)) {
+    fun decide(heard: String, aliases: List<String>, presets: List<WakePreset>, fallbackLabel: String = ""): WakeDecision {
+        return when (val verdict = WakeVerifier.verify(heard, aliases, fallbackLabel)) {
             WakeVerdict.Rejected -> WakeDecision.Rejected
             is WakeVerdict.Accepted -> decideRest(verdict.rest, presets)
         }

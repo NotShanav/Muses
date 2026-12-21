@@ -288,6 +288,8 @@ internal class DesktopVoiceController(
     // WAKE W4 hook: how Parakeet hears the wake word, and the saved phrase presets (injectable for tests).
     private val wakeAliases: () -> List<String> = { DesktopWakeSettings.model.value?.aliases.orEmpty() },
     private val wakePresets: () -> List<WakePreset> = { DesktopWakePresets.presets.value },
+    // WAKE X3 hook: the name the owner typed for the wake word; only used to strip it when no spoken form was learned.
+    private val wakeLabel: () -> String = { DesktopWakeSettings.phraseLabel.value },
 ) {
 
     private class Outcome(
@@ -548,7 +550,7 @@ internal class DesktopVoiceController(
             val presets = wakePresets()
             // WAKE X2: one listen, one think. The tail already waited for the command, so a wake word with nothing
             // after it just ends quietly (NeedMore below); there is no second "Listening" and no beep.
-            val decision = WakeSession.decide(heard, wakeAliases(), presets)
+            val decision = WakeSession.decide(heard, wakeAliases(), presets, wakeLabel())
             fire.tail.release()
             when (val d = decision) {
                 WakeDecision.Rejected -> {

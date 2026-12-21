@@ -13,15 +13,19 @@ internal sealed interface WakeVerdict {
 
 internal object WakeVerifier {
 
-    /** No aliases means nothing to check against: everything is accepted unchanged. */
-    fun verify(heard: String, aliases: List<String>): WakeVerdict {
+    /**
+     * No aliases means nothing to check against: everything is accepted. WAKE X3: the wake word is still taken off the
+     * front when it matches [fallbackLabel] (the name the owner typed), so presets and commands are compared without it.
+     * Nothing is rejected on that basis: with no aliases there is no speech check, only the stripping.
+     */
+    fun verify(heard: String, aliases: List<String>, fallbackLabel: String = ""): WakeVerdict {
         return try {
             val cleanAliases = ArrayList<List<String>>()
             for (a in aliases) {
                 val w: List<String> = WakeWords.words(a)
                 if (w.isNotEmpty()) cleanAliases.add(w)
             }
-            if (cleanAliases.isEmpty()) return WakeVerdict.Accepted(heard)
+            if (cleanAliases.isEmpty()) return WakeVerdict.Accepted(stripLabel(heard, fallbackLabel))
             // Same words twice: one without apostrophes to compare, one with them to hand back as the rest.
             val keep: List<String> = VoiceText.words(heard, keepApostrophes = true)
             val plain: List<String> = WakeWords.words(heard)
@@ -40,6 +44,27 @@ internal object WakeVerifier {
             WakeVerdict.Rejected
         } catch (e: Exception) {
             WakeVerdict.Rejected
+        }
+    }
+
+    /** [heard] without a leading [label] (and an opening filler before it), or unchanged when it does not start with it. */
+    internal fun stripLabel(heard: String, label: String): String {
+        return try {
+            val labelWords: List<String> = WakeWords.words(label)
+            if (labelWords.isEmpty()) return heard
+            val keep: List<String> = VoiceText.words(heard, keepApostrophes = true)
+            val plain: List<String> = WakeWords.words(heard)
+            if (plain.isEmpty() || keep.size != plain.size) return heard
+            val skips = ArrayList<Int>()
+            skips.add(0)
+            if (plain[0] in WakeWords.OPENING_FILLERS && plain.size > 1) skips.add(1)
+            for (skip in skips) {
+                val used: Int = matchedWords(plain, skip, labelWords)
+                if (used >= 0) return keep.drop(skip + used).joinToString(" ")
+            }
+            heard
+        } catch (e: Exception) {
+            heard
         }
     }
 
