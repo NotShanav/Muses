@@ -54,6 +54,7 @@ internal object DesktopHandoffRuntime {
     private const val PORT_TRIES = 8
     private const val MAX_BODY = 8 * 1024
     private const val LONG_POLL_SECONDS = 25L
+    private const val COMMAND_LIFETIME_MS = 20_000L
     private const val DISCOVERY_QUESTION = "MUSES_HANDOFF_DISCOVER_V1"
 
     private val random = SecureRandom()
@@ -79,7 +80,8 @@ internal object DesktopHandoffRuntime {
     )
     val continueRequests: SharedFlow<HandoffSnapshot> = _continueRequests
 
-    private val commands = ConcurrentHashMap<String, LinkedBlockingQueue<String>>()
+    /** Commands for each phone with the time they were queued; one that nobody collected soon is dropped. */
+    private val commands = ConcurrentHashMap<String, LinkedBlockingQueue<Pair<Long, String>>>()
 
     private val lock = Any()
     private var http: HttpServer? = null
@@ -118,7 +120,7 @@ internal object DesktopHandoffRuntime {
     /** Tells every paired phone to do [command] (only `pause` is defined) when it next polls. */
     fun sendToPhones(command: String) {
         DesktopHandoffSettings.devices.value.forEach { device ->
-            commands.computeIfAbsent(device.id) { LinkedBlockingQueue() }.offer(command)
+            commands.computeIfAbsent(device.id) { LinkedBlockingQueue() }.offer(System.currentTimeMillis() to command)
         }
     }
 
@@ -260,13 +262,11 @@ internal object DesktopHandoffRuntime {
         val now = System.currentTimeMillis()
         val snapshot = HandoffLogic.parseSnapshot(body, now, device.name)
             ?: return reply(exchange, 400, buildJsonObject { put("error", "bad snapshot") })
-        val previous = _latest.value
-        // An older snapshot that arrives late (retry, reordered packets) must not replace a newer one.
-        if (previous == null || previous.deviceId != snapshot.deviceId || snapshot.sentAtElapsedMs >= previous.sentAtElapsedMs) {
-            _latest.value = snapshot.copy(deviceId = device.id)
-        }
+        // The phone's clock restarts at every reboot, so "newer" cannot be judged from it: the last one to arrive wins.
+        _latest.value = snapshot.copy(deviceId = device.id)
         _lastHeardAt.value = now
-        val waiting = commands[device.id]?.isNotEmpty() == true
+        DesktopTrackLog.log("handoff: update #${snapshot.seq} ${if (snapshot.playing) "playing" else "not playing"} \"${snapshot.title.take(60)}\"")
+        val waiting = commands[device.id]?.any { now - it.first < COMMAND_LIFETIME_MS } == true
         reply(exchange, 200, buildJsonObject {
             put("ok", true)
             put("commandsWaiting", waiting)
@@ -276,13 +276,16 @@ internal object DesktopHandoffRuntime {
     private fun handleCommands(exchange: HttpExchange, device: HandoffPairedDevice) {
         val queue = commands.computeIfAbsent(device.id) { LinkedBlockingQueue() }
         val first = queue.poll(LONG_POLL_SECONDS, TimeUnit.SECONDS)
-        val drained = ArrayList<String>()
+        val drained = ArrayList<Pair<Long, String>>()
         if (first != null) {
             drained.add(first)
             queue.drainTo(drained)
         }
-        _lastHeardAt.value = System.currentTimeMillis()
-        reply(exchange, 200, JsonObject(mapOf("commands" to JsonArray(drained.distinct().map { JsonPrimitive(it) }))))
+        val now = System.currentTimeMillis()
+        _lastHeardAt.value = now
+        // A "pause" that waited while the phone was not playing must not hit the next song someone starts.
+        val fresh = drained.filter { now - it.first < COMMAND_LIFETIME_MS }.map { it.second }.distinct()
+        reply(exchange, 200, JsonObject(mapOf("commands" to JsonArray(fresh.map { JsonPrimitive(it) }))))
     }
 
     private inline fun withDevice(exchange: HttpExchange, block: (HandoffPairedDevice) -> Unit) {
