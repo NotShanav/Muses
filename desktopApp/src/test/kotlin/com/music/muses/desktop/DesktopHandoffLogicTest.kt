@@ -79,7 +79,7 @@ class DesktopHandoffLogicTest {
 
     @Test
     fun parsesASnapshotAndFallsBackToArrivalTimeForTheOffset() {
-        val body = """{"v":1,"deviceId":"d","title":"Song","artist":"A","durationMs":200000,"playing":true,
+        val body = """{"v":2,"deviceId":"d","title":"Song","artist":"A","durationMs":200000,"playing":true,
             "positionMs":5000,"positionAtElapsedMs":900,"speed":1.0,"sentAtElapsedMs":1000,"seq":7}"""
         val s = assertNotNull(HandoffLogic.parseSnapshot(body, receivedAtWallMs = 51_000, deviceName = "Phone"))
         assertEquals(50_000, s.offsetMs)
@@ -89,15 +89,16 @@ class DesktopHandoffLogicTest {
 
     @Test
     fun phoneMeasuredOffsetWins() {
-        val body = """{"v":1,"title":"S","sentAtElapsedMs":1000,"offsetMs":123}"""
+        val body = """{"v":2,"title":"S","sentAtElapsedMs":1000,"offsetMs":123}"""
         assertEquals(123, HandoffLogic.parseSnapshot(body, 51_000, "P")!!.offsetMs)
     }
 
     @Test
     fun rejectsBadOrForeignSnapshots() {
         assertNull(HandoffLogic.parseSnapshot("not json", 0, "P"))
-        assertNull(HandoffLogic.parseSnapshot("""{"v":2,"sentAtElapsedMs":1}""", 0, "P"))
-        assertNull(HandoffLogic.parseSnapshot("""{"v":1}""", 0, "P"))
+        assertNull(HandoffLogic.parseSnapshot("""{"v":1,"sentAtElapsedMs":1}""", 0, "P"))
+        assertNull(HandoffLogic.parseSnapshot("""{"v":3,"sentAtElapsedMs":1}""", 0, "P"))
+        assertNull(HandoffLogic.parseSnapshot("""{"v":2}""", 0, "P"))
     }
 
     @Test
@@ -138,5 +139,35 @@ class DesktopHandoffLogicTest {
     @Test
     fun pairingCodeKeepsOnlyDigits() {
         assertEquals("123456", HandoffLogic.normalizeCode(" 123 456 "))
+    }
+
+    @Test
+    fun failureLimiterBlocksOnlyAfterTooManyFailuresAndForgivesLater() {
+        val limiter = DesktopHandoffRuntime.FailureLimiter(maxFailures = 3, windowMs = 1_000)
+        repeat(2) { limiter.fail("1.2.3.4", now = 0) }
+        assertTrue(!limiter.isBlocked("1.2.3.4", now = 10))
+        limiter.fail("1.2.3.4", now = 20)
+        assertTrue(limiter.isBlocked("1.2.3.4", now = 30))
+        assertTrue(!limiter.isBlocked("5.6.7.8", now = 30))
+        assertTrue(!limiter.isBlocked("1.2.3.4", now = 5_000))
+    }
+
+    @Test
+    fun replayGuardAcceptsAValueOnlyOnce() {
+        val guard = DesktopHandoffRuntime.ReplayGuard(retentionMs = 1_000)
+        assertTrue(guard.firstSight("a", 0))
+        assertTrue(!guard.firstSight("a", 10))
+        assertTrue(guard.firstSight("b", 10))
+    }
+
+    @Test
+    fun onlyPrivateAndLoopbackCallersAreAnswered() {
+        fun ok(ip: String) = DesktopHandoffRuntime.callerAllowed(java.net.InetAddress.getByName(ip))
+        assertTrue(ok("192.168.1.5"))
+        assertTrue(ok("10.0.0.7"))
+        assertTrue(ok("172.16.3.3"))
+        assertTrue(ok("127.0.0.1"))
+        assertTrue(!ok("8.8.8.8"))
+        assertTrue(!ok("203.0.113.9"))
     }
 }

@@ -68,7 +68,7 @@ internal data class HandoffSnapshot(
 
 internal object HandoffLogic {
 
-    const val PROTOCOL = 1
+    const val PROTOCOL = 2
     const val MAX_TEXT = 300
     const val STALE_AFTER_MS = 30 * 60_000L
     const val DEFAULT_LOAD_MS = 1_500L
