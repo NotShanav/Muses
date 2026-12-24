@@ -728,3 +728,17 @@ Push, read the compile log, try export then import twice and check the second sa
 - Side panel player forced edge-to-edge (sidePanelPlayer).
 - Still open: offline art and lyrics for downloads, preloading/caching tabs and Home, scroll smoothness.
 - Recents and History now refresh live (30 s focused, 90 s otherwise, and on focus). Not compiled.
+
+## DL1 Desktop lyrics, experimental (NOT compiled by Gradle, project tests NOT run)
+### Did
+Lyrics on the Windows wallpaper layer: five styles, genre-based Auto, pronunciation, tray submenu, Experimental settings group. Off by default.
+### Files
+New: `DesktopDeskLyrics{,Model,Render,Scene,Genre,Windows,SettingsUi}.kt`, `DesktopDeskLyricsTest.kt`, `resources/desklyrics/`. Edited (`// DESKLYRICS DL1 hook`): `DesktopApp.kt`, `DesktopTrayMenu.kt`, `DesktopAwtTray.kt`, `NOTICE.md`. Lyrics code untouched.
+### Deleted
+None.
+### Decisions
+Drawn with Java2D into layered windows (no new library). No per-song genre exists in the app, so Auto asks iTunes (switchable). Primary monitor only. Background vocals and duet sides not drawn.
+### Deferred
+Multi-monitor. Real Windows testing (24H2 and older).
+### Exact next step
+Push, send CI `e: ` lines. Then on 24H2: icons stay above the text, clicks pass through, Explorer restart reattaches, 150 % scaling, fullscreen pauses.

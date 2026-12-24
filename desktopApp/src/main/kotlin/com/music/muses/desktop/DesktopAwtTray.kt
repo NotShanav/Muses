@@ -73,6 +73,13 @@ internal object DesktopAwtTray {
         }
     }
 
+    // DESKLYRICS DL1 hook: the menu otherwise rebuilds only when playback changes.
+    fun refreshMenu() {
+        EventQueue.invokeLater {
+            synchronized(lock) { icon?.popupMenu = DesktopTrayMenu.awtPopup() }
+        }
+    }
+
     /** PNG bytes to an image AWT can hand the tray. */
     fun decode(png: ByteArray): BufferedImage? =
         runCatching { ImageIO.read(ByteArrayInputStream(png)) }.getOrNull()

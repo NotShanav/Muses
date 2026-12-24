@@ -73,6 +73,9 @@ class DesktopVoiceDownloadsTest {
         assertEquals(Paths.get("LOCAL").resolve("Muses").resolve("voice"), win)
         val winFallback = DesktopVoicePaths.dataDir({ null }, "HOME", true)
         assertEquals(Paths.get("HOME", "AppData", "Local").resolve("Muses").resolve("voice"), winFallback)
+        // "Keep my data when Muses is uninstalled" moves it out of the install folder; Linux has nothing to move.
+        assertEquals(Paths.get("LOCAL").resolve("MusesData").resolve("voice"), DesktopVoicePaths.dataDir({ if (it == "LOCALAPPDATA") "LOCAL" else null }, "HOME", true, keep = true))
+        assertEquals(Paths.get("XDG").resolve("muses").resolve("voice"), DesktopVoicePaths.dataDir({ if (it == "XDG_DATA_HOME") "XDG" else null }, "HOME", false, keep = true))
         val lin = DesktopVoicePaths.dataDir({ if (it == "XDG_DATA_HOME") "XDG" else null }, "HOME", false)
         assertEquals(Paths.get("XDG").resolve("muses").resolve("voice"), lin)
         val linFallback = DesktopVoicePaths.dataDir({ null }, "HOME", false)

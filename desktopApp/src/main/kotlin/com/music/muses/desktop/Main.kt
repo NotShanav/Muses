@@ -42,6 +42,8 @@ fun main(args: Array<String>) {
     DesktopBootSession.markMainStart() // BOOT B2 hook: timing base for the boot[ log lines
     // One-time copy of settings, login and data from the app's former name; must run first.
     DesktopLegacyMigration.run()
+    // DEV D1: moves the voice model, wake word, covers and start-up pictures out of the install folder, once.
+    DesktopDataHome.migrate().forEach { DesktopTrackLog.log("data: $it") }
     // AUDIO FIX: reports a frozen UI thread (all stacks into desktop.log) for the next debugging round.
     DesktopFreezeWatchdog.start()
     // The player is the phone's, from the shared UI module; this is what it reads underneath.

@@ -9,3 +9,8 @@ that this program, and any copy of it, remain under the same license with its so
 That is why the `LICENSE` file and the copyright headers in the source are unchanged.
 
 Third-party components and their licenses are listed in the app under Settings, Licenses.
+
+## Desktop lyrics fonts
+In `desktopApp/src/main/resources/desklyrics/`, with their licence texts beside them: Inter, Anton, Caveat and
+Cormorant Garamond (SIL Open Font License 1.1; Inter, Caveat and Cormorant are static instances of the variable
+fonts) and Special Elite (Apache License 2.0), all from github.com/google/fonts.

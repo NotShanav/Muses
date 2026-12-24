@@ -1836,7 +1836,10 @@ fun MusesDesktopApp() {
         }
         lyricsLoading = true
         DesktopLyricsClient.lookup(current, length, only = lyricsOnly).fold(
-            onSuccess = { lyrics = it },
+            onSuccess = {
+                lyrics = it
+                DesktopDeskLyrics.share(current.videoId, it) // DESKLYRICS DL1 hook
+            },
             onFailure = { lyricsError = it.message ?: "Lyrics unavailable" },
         )
         lyricsLoading = false
@@ -3215,6 +3218,11 @@ fun MusesDesktopApp() {
             voiceIndexHolder.clear()
             if (DesktopVoiceRuntime.controller.value === voiceController) DesktopVoiceRuntime.controller.value = null
         }
+    }
+    // DESKLYRICS DL1 hook: lyrics on the wallpaper (experimental, off by default).
+    DisposableEffect(Unit) {
+        DesktopDeskLyrics.attach { playbackEngine.state.value }
+        onDispose { DesktopDeskLyrics.detach() }
     }
     // BUDS B3 hook: start the earbuds controller only when the saved switch is on; release the socket on exit.
     DisposableEffect(Unit) {
@@ -7365,6 +7373,14 @@ private fun DesktopSettingsScreen(
                 val castOn by com.music.muses.desktop.cast.DesktopCastSettings.enabled.collectAsState()
                 val wakeOn by DesktopWakeSettings.enabled.collectAsState() // WAKE W5 hook
                 val handoffOn by DesktopHandoffSettings.enabled.collectAsState() // HANDOFF H5 hook
+                val devOn by DesktopDevMode.enabled.collectAsState() // DEV D5 hook
+                val deskLyricsOn = DesktopDeskLyrics.config.collectAsState().value.enabled // DESKLYRICS DL1 hook
+                if (DesktopPlatform.isWindows) SettingsGroup(DesktopStrings["desk_lyrics_group", "Desktop lyrics (experimental)"], foldEnabled = deskLyricsOn) { // DESKLYRICS DL1 hook
+                    DesktopDeskLyricsSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
                 SettingsGroup(
                     DesktopStrings["settings_experimental_art", "Artwork transition"],
                     foldEnabled = artExperimentCfg.artTransitionMode != DesktopArtTransitionMode.OFF,
@@ -7421,6 +7437,12 @@ private fun DesktopSettingsScreen(
                 }
                 SettingsGroup(DesktopStrings["settings_experimental_handoff", "Cross-device sync (experimental)"], foldEnabled = handoffOn) { // HANDOFF H5 hook
                     DesktopHandoffSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
+                SettingsGroup(DesktopStrings["settings_experimental_dev", "Developer mode"], foldEnabled = devOn) { // DEV D5 hook
+                    DesktopDevModeSettingsRows(
                         rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
                         toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
                     )

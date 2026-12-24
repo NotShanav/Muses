@@ -37,6 +37,9 @@ internal object DesktopTrayMenu {
     private const val ID_WAKE_MUTE = 15
     // HANDOFF H5 hook: continue what the phone is playing.
     private const val ID_HANDOFF = 16
+    // DESKLYRICS DL1 hook: the Desktop lyrics submenu (Windows).
+    private const val ID_DESK_LYRICS = 17
+    private var deskLyrics: DeskTrayItem? = null
 
     private val lock = Any()
 
@@ -126,6 +129,15 @@ internal object DesktopTrayMenu {
             if (toggle == null && wakeToggle == null) return
             wakeToggle = toggle
             wakeMuted = muted
+            ++revision
+        }
+        onLayoutChanged(rev)
+    }
+
+    // DESKLYRICS DL1 hook: null removes the submenu.
+    fun setDeskLyrics(menu: DeskTrayItem?) {
+        val rev = synchronized(lock) {
+            deskLyrics = menu
             ++revision
         }
         onLayoutChanged(rev)
@@ -223,6 +235,8 @@ internal object DesktopTrayMenu {
                     ),
                 )
             }
+            // DESKLYRICS DL1 hook
+            deskLyrics?.let { add(Entry(ID_DESK_LYRICS, label = it.label, submenu = it)) }
             // HANDOFF H5 hook
             handoffContinue?.let { go ->
                 add(Entry(ID_HANDOFF, label = "Continue from phone", icon = "phone", action = go))
@@ -237,7 +251,10 @@ internal object DesktopTrayMenu {
     /** The same menu, as AWT's own widgets. */
     fun awtPopup(): java.awt.PopupMenu = java.awt.PopupMenu().apply {
         entries().forEach { entry ->
-            if (entry.separator) {
+            val submenu = entry.submenu
+            if (submenu != null) {
+                add(awtSubmenu(submenu)) // DESKLYRICS DL1 hook
+            } else if (entry.separator) {
                 addSeparator()
             } else {
                 add(
@@ -245,6 +262,22 @@ internal object DesktopTrayMenu {
                         isEnabled = entry.enabled
                         val action = entry.action
                         if (entry.enabled) addActionListener { EventQueue.invokeLater(action) }
+                    },
+                )
+            }
+        }
+    }
+
+    // DESKLYRICS DL1 hook: nested menus with ticks.
+    private fun awtSubmenu(item: DeskTrayItem): java.awt.Menu = java.awt.Menu(item.label).apply {
+        item.children.forEach { child ->
+            val action = child.action
+            if (child.children.isNotEmpty()) {
+                add(awtSubmenu(child))
+            } else {
+                add(
+                    java.awt.CheckboxMenuItem(child.label, child.checked).apply {
+                        addItemListener { if (action != null) EventQueue.invokeLater(action) }
                     },
                 )
             }
@@ -264,6 +297,7 @@ internal object DesktopTrayMenu {
         val enabled: Boolean = true,
         val icon: String? = null,
         val action: (() -> Unit)? = null,
+        val submenu: DeskTrayItem? = null,
     ) {
         /**
          * `_` marks a mnemonic in a dbusmenu label, so a title carrying one would lose it and gain

@@ -180,12 +180,8 @@ internal object DesktopBootImages {
         shuffleFlow.value = value
     }
 
-    fun folder(): Path {
-        val base: String = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
-            ?: System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
-            ?: "${System.getProperty("user.home")}/.local/share"
-        return Path.of(base, "muses", "boot-images")
-    }
+    // DEV D1: the data folder chosen by DesktopDataHome (the install folder by default, outside it if "keep data" is on).
+    fun folder(): Path = DesktopDataHome.folder("boot-images")
 
     /** Creates the folder (and a short note inside it) when it is missing. Null when that is not possible. */
     fun ensureFolder(): Path? = runCatching {

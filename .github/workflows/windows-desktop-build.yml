@@ -146,6 +146,42 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # DEV D7: the same build as an unpacked folder, for testing without installing or uninstalling.
+      # Unzip anywhere and run Muses.exe. It uses the same settings and the same data folder as the
+      # installed Muses (turn on Developer mode > "Keep my data when Muses is uninstalled" and that data
+      # survives every install, uninstall and test build).
+      - name: Zip portable build
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.version || '1.8-dev' }}
+        run: |
+          $app = "desktopApp/build/compose/binaries/main/app/Muses"
+          if (-not (Test-Path (Join-Path $app "Muses.exe"))) {
+            throw "Portable build folder was not generated."
+          }
+          @(
+            "Muses portable test build $env:BUILD_VERSION",
+            "",
+            "1. Close the installed Muses first (two copies at once fight over the same ports).",
+            "2. Run Muses.exe from this folder. Nothing is installed or uninstalled.",
+            "3. It uses the same settings and the same data folder as the installed Muses, so your voice model,",
+            "   trained wake word and covers are already there. To keep them across uninstalls and test builds turn on",
+            "   Settings > Experimental > Developer mode > Keep my data when Muses is uninstalled.",
+            "4. To remove this test build just delete this folder."
+          ) | Set-Content -Path (Join-Path $app "PORTABLE-README.txt") -Encoding UTF8
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path $app -DestinationPath "dist/Muses-$env:BUILD_VERSION-windows-x64-portable.zip" -CompressionLevel Fastest
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload Windows portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Muses-Windows-Portable
+          path: dist/*-portable.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -55,20 +55,17 @@ internal object DesktopVoiceSidecarSpec {
 /** Where the voice files live. Pure: environment and platform are parameters. */
 internal object DesktopVoicePaths {
 
-    fun dataDir(
-        env: (String) -> String? = System::getenv,
-        home: String = System.getProperty("user.home").orEmpty(),
-        windows: Boolean = DesktopPlatform.isWindows,
-    ): Path {
-        val root: Path = if (windows) {
-            env("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let(Paths::get)
-                ?: Paths.get(home, "AppData", "Local")
-        } else {
-            env("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }?.let(Paths::get)
-                ?: Paths.get(home, ".local", "share")
-        }
-        return root.resolve(if (windows) "Muses" else "muses").resolve("voice")
-    }
+    /**
+     * The voice folder in use right now (model, program, trained wake word). By default it is in the
+     * install folder (a clean uninstall removes it); with "Keep my data when Muses is uninstalled" on it
+     * is outside it and survives; see [DesktopDataHome]. Where the data has not been moved yet, this is
+     * where it still is.
+     */
+    fun dataDir(): Path = DesktopDataHome.folder("voice")
+
+    /** The same, worked out from the given environment (what tests use); [saved] is a folder chosen in Settings. */
+    fun dataDir(env: (String) -> String?, home: String, windows: Boolean, saved: String? = null, keep: Boolean = false): Path =
+        DesktopDataHome.rootFor(env, home, windows, saved, keep).resolve("voice")
 
     fun programDir(base: Path = dataDir()): Path = base.resolve("program")
 

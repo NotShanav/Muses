@@ -28,12 +28,8 @@ internal object DesktopCoverOverrides {
 
     internal fun key(playlistId: String): String = "playlist:" + playlistId.removePrefix("VL")
 
-    private fun root(): Path {
-        val base = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
-            ?: System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
-            ?: "${System.getProperty("user.home")}/.local/share"
-        return Path.of(base, "muses", "covers")
-    }
+    // DEV D1: the data folder chosen by DesktopDataHome (the install folder by default, outside it if "keep data" is on).
+    private fun root(): Path = DesktopDataHome.folder("covers")
 
     private fun indexFile(): Path = root().resolve("covers.tsv")
 
