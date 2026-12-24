@@ -27,6 +27,12 @@ internal object DeskWin {
         fun EnumWindows(proc: EnumProc, data: Pointer?): Boolean
         fun FindWindow(className: String?, title: String?): Pointer?
         fun GetWindow(window: Pointer, command: Int): Pointer?
+        fun GetAsyncKeyState(key: Int): Short
+        fun GetCursorPos(point: Pointer): Boolean
+        fun WindowFromPoint(point: Long): Pointer?
+        fun GetAncestor(window: Pointer, flags: Int): Pointer?
+        fun DisableProcessWindowsGhosting()
+        fun MsgWaitForMultipleObjects(count: Int, handles: Pointer?, all: Boolean, millis: Int, mask: Int): Int
         fun CreateWindowEx(ex: Int, className: String, title: String?, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Pointer?, menu: Pointer?, instance: Pointer?, param: Pointer?): Pointer?
         fun DestroyWindow(window: Pointer): Boolean
         fun IsWindow(window: Pointer): Boolean
@@ -67,6 +73,7 @@ internal object DeskWin {
     private val dwm by lazy { Native.load("dwmapi", Dwm::class.java, W32APIOptions.DEFAULT_OPTIONS) }
 
     private const val WS_POPUP = 0x80000000.toInt()
+    private const val WS_DISABLED = 0x08000000 // never activated, never takes input
     private const val EX_TOPMOST = 0x00000008
     private const val EX_TOOLWINDOW = 0x00000080 // no taskbar button, not in Alt+Tab
     private const val EX_LAYERED = 0x00080000
@@ -92,6 +99,34 @@ internal object DeskWin {
         return user.SystemParametersInfo(0x1042, 0, value, 0) && value.getInt(0) == 0
     }
 
+    /**
+     * Stops Windows swapping a slow window for a "Not responding" copy. That copy has no
+     * transparency, so the layer turns black. Applies to the whole process.
+     */
+    fun noGhosting() = user.DisableProcessWindowsGhosting()
+
+    /** Sleeps up to [millis], waking early when Windows has a message for this thread. */
+    fun rest(millis: Long) {
+        user.MsgWaitForMultipleObjects(0, null, false, millis.toInt(), 0x04FF)
+    }
+
+    fun keyDown(key: Int): Boolean = user.GetAsyncKeyState(key).toInt() and 0x8000 != 0
+
+    fun cursor(): Pair<Int, Int> {
+        val point = Memory(8).apply { clear() }
+        user.GetCursorPos(point)
+        return point.getInt(0) to point.getInt(4)
+    }
+
+    /** True when nothing but the desktop is under [at]; our own windows are click-through. */
+    fun overDesktop(at: Pair<Int, Int>): Boolean {
+        val packed = (at.second.toLong() shl 32) or (at.first.toLong() and 0xFFFFFFFFL)
+        val window = user.WindowFromPoint(packed) ?: return true
+        val root = user.GetAncestor(window, 2) ?: window
+        val name = CharArray(64)
+        return String(name, 0, user.GetClassName(root, name, name.size)) in setOf("Progman", "WorkerW")
+    }
+
     /** One pane's window and its bitmap. */
     class Layer private constructor(
         private val window: Pointer,
@@ -103,6 +138,21 @@ internal object DeskWin {
         val hostName = "desktop (separate window)"
 
         private var shown = false
+
+        /** How far the listener has dragged this layer from where its style puts it. */
+        var dx = 0
+            private set
+        var dy = 0
+            private set
+
+        /** The screen area the window covers now. */
+        fun area(): DeskPane = pane.copy(x = pane.x + dx, y = pane.y + dy)
+
+        fun moveTo(x: Int, y: Int) {
+            dx = x
+            dy = y
+            place()
+        }
 
         fun alive(): Boolean = user.IsWindow(window)
 
@@ -125,7 +175,7 @@ internal object DeskWin {
                 else -> above
             }
             val order = if (placed) SWP_NOZORDER else 0
-            user.SetWindowPos(window, after, pane.x, pane.y, pane.width, pane.height, SWP_NOACTIVATE or order)
+            user.SetWindowPos(window, after, pane.x + dx, pane.y + dy, pane.width, pane.height, SWP_NOACTIVATE or order)
         }
 
         fun show(image: BufferedImage): Boolean {
@@ -158,7 +208,7 @@ internal object DeskWin {
             fun open(pane: DeskPane): Layer? {
                 val window = user.CreateWindowEx(
                     EX_LAYERED or EX_TRANSPARENT or EX_NOACTIVATE or EX_TOOLWINDOW, "Static", "Muses desktop lyrics",
-                    WS_POPUP, pane.x, pane.y, pane.width, pane.height, null, null, null, null,
+                    WS_POPUP or WS_DISABLED, pane.x, pane.y, pane.width, pane.height, null, null, null, null,
                 ) ?: return null
                 val info = Memory(44).apply {
                     clear()

@@ -8,6 +8,8 @@ import java.io.ByteArrayOutputStream
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
+import javax.sound.sampled.Line
+import javax.sound.sampled.Mixer
 import javax.sound.sampled.TargetDataLine
 import kotlin.math.PI
 import kotlin.math.abs
@@ -176,18 +178,29 @@ internal interface VoiceCaptureLine {
     fun close()
 }
 
+@Volatile private var lastMicReport = ""
+
 /** Opens the system microphone at the best commonly supported native rate, then resamples in memory. */
 internal fun openSystemCaptureLine(): VoiceCaptureLine {
     val candidateRates = listOf(48_000, 44_100, 32_000, 24_000, 22_050, VoiceAudio.SAMPLE_RATE)
     var lastFailure: Exception? = null
-    for (rate in candidateRates) {
+    val failures = LinkedHashSet<String>()
+    val devices = runCatching {
+        AudioSystem.getMixerInfo().filter { info ->
+            runCatching { AudioSystem.getMixer(info).isLineSupported(Line.Info(TargetDataLine::class.java)) }.getOrDefault(false)
+        }
+    }.getOrDefault(emptyList())
+    // Java's default choice first (null), then every capture device by name.
+    for (device in listOf<Mixer.Info?>(null) + devices) for (rate in candidateRates) {
         val format = AudioFormat(rate.toFloat(), 16, 1, true, false)
         val info = DataLine.Info(TargetDataLine::class.java, format)
         val line = try {
-            if (!AudioSystem.isLineSupported(info)) continue
-            AudioSystem.getLine(info) as TargetDataLine
+            val mixer = device?.let { AudioSystem.getMixer(it) }
+            if (!(mixer?.isLineSupported(info) ?: AudioSystem.isLineSupported(info))) continue
+            (mixer?.getLine(info) ?: AudioSystem.getLine(info)) as TargetDataLine
         } catch (e: Exception) {
             lastFailure = e
+            failures.add("${device?.name ?: "default"}: ${e.javaClass.simpleName}: ${e.message}")
             continue
         }
         try {
@@ -206,10 +219,17 @@ internal fun openSystemCaptureLine(): VoiceCaptureLine {
             }
         } catch (e: Exception) {
             lastFailure = e
+            failures.add("${device?.name ?: "default"}: ${e.javaClass.simpleName}: ${e.message}")
             runCatching { line.close() }
         }
     }
     // IllegalArgumentException, SecurityException, LineUnavailableException: no usable microphone.
+    // Logged once per distinct cause, because the wake listener retries for as long as it is on.
+    val report = "mic: capture devices=${devices.map { it.name }} failures=${failures.take(6)}"
+    if (report != lastMicReport) {
+        lastMicReport = report
+        DesktopTrackLog.log(report)
+    }
     throw VoiceException(VoiceErrors.NO_MICROPHONE, lastFailure?.javaClass?.simpleName)
 }
 

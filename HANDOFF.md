@@ -760,3 +760,11 @@ On Windows build 26300 a layered child of Progman is never painted, above or bel
 Lyrics now draw over desktop icons instead of behind them. Cover detection ignores windows below the desktop.
 ### Exact next step
 Push, then on the laptop check: lyrics visible, Win+D keeps them, clicks pass through, apps stay above.
+
+## DL4 Lyrics drag, black backdrop, microphone report (NOT compiled by Gradle, project tests NOT run)
+### Did
+Ctrl+Alt+drag moves the lyrics; each style and side keeps its own spot, with a reset button. Lyrics windows are disabled, window ghosting is off and the thread wakes on messages (suspected fix for the black backdrop after minimize, not reproduced). Microphone opening tries every capture device and logs why all failed.
+### Files
+`DesktopDeskLyrics{,Scene,SettingsUi,Windows}.kt`, `DesktopVoiceRecorder.kt`, `HANDOFF.md`. Deleted: none.
+### Exact next step
+Push, test minimize and dragging; if the mic still fails send the `mic:` line from desktop.log.

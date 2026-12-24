@@ -10,6 +10,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +34,10 @@ internal fun DesktopDeskLyricsSettingsRows(
     val status by DesktopDeskLyrics.status.collectAsState()
     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = DesktopSecondary)
 
+    if (rowVisible("Move lyrics", "desktop lyrics drag position reset")) {
+        Text("Hold Ctrl + Alt and drag the lyrics to move them. Each style keeps its own spot.", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { DesktopDeskLyrics.resetPositions() }) { Text("Reset positions") }
+    }
     if (rowVisible("Lyric style", "desktop lyrics font genre")) {
         DeskChoice("Style", DeskStyle.entries, config.style, { it.label }) { v -> DesktopDeskLyrics.update { it.copy(style = v) } }
     }

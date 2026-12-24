@@ -31,6 +31,32 @@ object DesktopDeskLyrics {
 
     @Volatile private var shared: Pair<String, DesktopLyrics>? = null
 
+    /** Dragged positions as fractions of the screen, one per style and side. */
+    private val spots = java.util.concurrent.ConcurrentHashMap<String, Pair<Float, Float>>()
+
+    private fun spotKey(style: DeskStyle, pane: DeskPane): String =
+        "desk_lyrics_pos_${style.name}_" + if (pane.centre) "CENTRE" else if (pane.right) "RIGHT" else "LEFT"
+
+    private fun spot(key: String): Pair<Float, Float> = spots.getOrPut(key) {
+        val saved = persistence.string(key).split(',').mapNotNull { it.toFloatOrNull() }
+        if (saved.size == 2) saved[0] to saved[1] else 0f to 0f
+    }
+
+    private fun saveSpot(key: String) {
+        val (x, y) = spot(key)
+        persistence.saveString(key, "$x,$y")
+    }
+
+    internal fun resetPositions() {
+        DeskStyle.entries.forEach { style ->
+            listOf("LEFT", "RIGHT", "CENTRE").forEach { side ->
+                val key = "desk_lyrics_pos_${style.name}_$side"
+                persistence.saveString(key, "")
+                spots[key] = 0f to 0f
+            }
+        }
+    }
+
     /** The player's own answer for a track, so a provider picked there is used here too. */
     fun share(songId: String, lyrics: DesktopLyrics) {
         shared = songId to lyrics
@@ -151,13 +177,80 @@ object DesktopDeskLyrics {
         private var seeks = 0
         private var drawnPosition = -1L
 
+        private class Drag(val layer: Int, val key: String, val from: Pair<Int, Int>, val start: Pair<Float, Float>)
+        private var drag: Drag? = null
+        private var buttonWasDown = false
+        private var soft: List<Boolean> = emptyList()
+
+        /** Ctrl + Alt + drag on the desktop moves a layer. True while the keys or a drag are held. */
+        private fun pollDrag(current: DeskScene, style: DeskStyle): Boolean {
+            val armed = DeskWin.keyDown(0x11) && DeskWin.keyDown(0x12)
+            val down = DeskWin.keyDown(0x01)
+            val held = drag
+            if (held == null) {
+                if (armed && down && !buttonWasDown) {
+                    val at = DeskWin.cursor()
+                    val hit = layers.indexOfFirst { layer ->
+                        val (x, width, _) = current.textArea(layer.pane)
+                        val area = layer.area()
+                        at.first - layer.dx in x..(x + width) && at.second in area.y..(area.y + area.height)
+                    }
+                    if (hit >= 0 && DeskWin.overDesktop(at)) {
+                        val key = spotKey(style, layers[hit].pane)
+                        drag = Drag(hit, key, at, spot(key))
+                    }
+                }
+            } else if (!down || held.layer >= layers.size) {
+                saveSpot(held.key)
+                drag = null
+            } else {
+                val at = DeskWin.cursor()
+                val pane = layers[held.layer].pane
+                val (x, width, middle) = current.textArea(pane)
+                val w = screen.width.toFloat()
+                val h = screen.height.toFloat()
+                // Side text may touch either screen edge; the centred pool keeps its middle on screen.
+                val across = if (pane.centre) -0.4f..0.4f else -x / w..(w - x - width) / w
+                val down2 = 0.1f - middle / h..0.9f - middle / h
+                spots[held.key] = (held.start.first + (at.first - held.from.first) / w).coerceIn(across) to
+                    (held.start.second + (at.second - held.from.second) / h).coerceIn(down2)
+            }
+            buttonWasDown = down
+            return armed || drag != null
+        }
+
+        /** Puts each layer where it was last dragged to, with a backdrop that has no hard edge there. */
+        private fun applySpots(style: DeskStyle) {
+            soft = layers.indices.map { i ->
+                val layer = layers[i]
+                val pane = layer.pane
+                val (fx, fy) = spot(spotKey(style, pane))
+                val x = (fx * screen.width).toInt()
+                val y = (fy * screen.height).toInt()
+                if (x != layer.dx || y != layer.dy) {
+                    layer.moveTo(x, y)
+                    drawnPosition = -1L
+                }
+                val pool = !pane.centre && (y != 0 || if (pane.right) x < 0 else x > 0)
+                if (pool != soft.getOrElse(i) { false }) {
+                    images = images.mapIndexed { n, pair ->
+                        if (n != i) pair
+                        else pair.first to DeskDraw.backdrop(pane.width, pane.height, pane.right, pool)
+                    }
+                    drawnPosition = -1L
+                }
+                pool
+            }
+        }
+
         fun run() {
             var failed = false
             try {
+                DeskWin.noGhosting()
                 while (state.value.enabled) {
                     val source = synchronized(lock) { playback } ?: break
                     DeskWin.pump()
-                    Thread.sleep(frame(source()))
+                    DeskWin.rest(frame(source()))
                 }
             } catch (failure: Throwable) {
                 failed = true
@@ -172,6 +265,9 @@ object DesktopDeskLyrics {
         }
 
         private fun closeLayers() {
+            drag?.let { saveSpot(it.key) }
+            drag = null
+            soft = emptyList()
             layers.forEach { it.close() }
             layers = emptyList()
             images = emptyList()
@@ -192,7 +288,7 @@ object DesktopDeskLyrics {
             screen = DeskWin.screen()
             reduced = DesktopAppearanceSettings.reduceAnimation.value || DeskWin.animationsOff()
             val windows = DeskWin.windowRects()
-            hidden = DeskWin.fullscreen() || (layers.isNotEmpty() && layers.all { DeskWin.covered(it.pane, windows) })
+            hidden = DeskWin.fullscreen() || (layers.isNotEmpty() && layers.all { DeskWin.covered(it.area(), windows) })
             // Explorer restarting takes the windows with it.
             if (layers.any { !it.alive() }) closeLayers() else layers.forEach { it.place() }
 
@@ -281,8 +377,13 @@ object DesktopDeskLyrics {
                     return 2_000L
                 }
                 images = panes.map { DeskDraw.image(it.width, it.height) to DeskDraw.backdrop(it.width, it.height, it.right, it.centre) }
+                soft = emptyList()
+                drag = null
                 drawnPosition = -1L
             }
+
+            val dragging = pollDrag(current, style)
+            applySpots(style)
 
             val line = DeskTiming.lineAt(lyrics.lines, position)
             if (line != index) {
@@ -296,7 +397,7 @@ object DesktopDeskLyrics {
             val elapsed = (now - changedAt) / 1_000_000f
             val moving = stepped && !reduced && elapsed < DeskSpring.DURATION_MS + 50f
             // Paused and settled: the last frame stays on the desktop and nothing is redrawn.
-            if (!moving && position == drawnPosition) return 80L
+            if (!moving && position == drawnPosition) return if (dragging) 15L else 80L
             drawnPosition = position
             val spring = DeskSpring.ease(elapsed / DeskSpring.DURATION_MS)
 
@@ -311,7 +412,7 @@ object DesktopDeskLyrics {
                 if (!layer.show(image)) statusState.value = "Windows refused the desktop layer"
                 else statusState.value = "Showing on the ${layer.hostName}, ${style.label} style, lyrics from ${lyrics.source}"
             }
-            return if (moving) 14L else 30L
+            return if (moving || dragging) 14L else 30L
         }
     }
 }

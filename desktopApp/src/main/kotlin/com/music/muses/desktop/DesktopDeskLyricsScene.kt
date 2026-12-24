@@ -113,6 +113,12 @@ internal class DeskScene(
         }
     }
 
+    /** Where the text of [pane] sits before any dragging: left edge, width, middle height. */
+    fun textArea(pane: DeskPane): Triple<Int, Int, Int> {
+        val (x, width) = column(pane.right)
+        return Triple(x, width, (screen.height * if (centred) 0.62f else 0.47f).toInt())
+    }
+
     /**
      * Draws one pane. [index] is the line being sung, [spring] the eased 0..1 (it overshoots)
      * of the move into it, [stepped] true when it is the very next line, so there is a move.
