@@ -73,7 +73,7 @@ internal object DesktopDevMode {
             survivesUninstall = !inside && (keep || fromEnv || saved != null || !DesktopPlatform.isWindows),
             voiceBytes = voiceBytes,
             voiceModelPresent = DesktopDataHome.hasContent(voice.resolve("model")) || DesktopDataHome.hasContent(voice.resolve("program")),
-            wakeWordTrained = Files.exists(voice.resolve(DesktopWakeModelStore.FILE_NAME)),
+            wakeWordTrained = Files.exists(voice.resolve(WakeModelStore.FILE_NAME)),
             coverFiles = DesktopDataHome.measure(covers).first,
             bootPictures = DesktopDataHome.measure(boot).first,
         )

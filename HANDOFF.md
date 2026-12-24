@@ -742,3 +742,11 @@ Drawn with Java2D into layered windows (no new library). No per-song genre exist
 Multi-monitor. Real Windows testing (24H2 and older).
 ### Exact next step
 Push, send CI `e: ` lines. Then on 24H2: icons stay above the text, clicks pass through, Explorer restart reattaches, 150 % scaling, fullscreen pauses.
+
+## DL2 Compile fix in Developer mode (NOT compiled)
+### Did
+`DesktopDevMode.kt` line 76 named `DesktopWakeModelStore`; the object is `WakeModelStore`. One name changed. It was in the repo before DL1.
+### Files
+`DesktopDevMode.kt`, `HANDOFF.md`. Deleted: none.
+### Exact next step
+Push again; send any new `e: ` lines.
