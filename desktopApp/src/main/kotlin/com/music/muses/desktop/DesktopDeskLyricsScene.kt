@@ -26,6 +26,13 @@ internal class DeskScene(
     private val sungIndex: Map<Int, Int> = lines.indices.filter { !lines[it].isGap }.withIndex().associate { it.value to it.index }
     private val centred = style == DeskStyle.REFLECTION
 
+    private val tallest = (screen.workBottom - screen.workTop) * 0.5f
+    private val columns: DeskColumn? = if (style != DeskStyle.FOCUS && style != DeskStyle.MAGAZINE) null
+    else DeskColumn(style, s, tallest) { i -> lineText(i) }
+    private val lights: DeskLights? = if (style != DeskStyle.WINDOWS) null else DeskLights(s, tallest) { i -> lineText(i) }
+    private val chat: DeskChat? = if (style != DeskStyle.TEXTS) null
+    else DeskChat(s, tallest * 0.6f, { i -> lineText(i) }) { i -> (sungIndex[i] ?: 0) % 2 == 1 }
+
     fun panes(): List<DeskPane> {
         val top = screen.workTop
         val height = screen.workBottom - screen.workTop
@@ -53,8 +60,8 @@ internal class DeskScene(
     private fun column(right: Boolean): Pair<Int, Int> {
         val w = screen.width
         if (centred) return (w * 0.22f).toInt() to (w * 0.56f).toInt()
-        var x = w * (if (right) 0.72f else 0.04f)
-        var width = w * 0.25f
+        var x = w * (if (style.isColumn) (if (right) 0.67f else 0.03f) else if (right) 0.72f else 0.04f)
+        var width = w * (if (style.isColumn) 0.30f else 0.25f)
         if (config.keepClearOfClock) {
             if (right && x < w * config.clock.right) {
                 width -= w * config.clock.right - x
@@ -65,18 +72,31 @@ internal class DeskScene(
         return x.toInt() to width.coerceAtLeast(w * 0.12f).toInt()
     }
 
+    /** What line [i] shows and the reading under it, after the pronunciation settings. */
+    private fun shownLines(i: Int): Pair<LyricLine, LyricLine?> {
+        val line = lines[i]
+        val said = pronunciation?.getOrNull(i)?.takeIf { it.text.isNotBlank() && it.text != line.text }
+            ?: return line to null
+        return when {
+            config.pronunciation == DeskPronunciation.REPLACE -> said to null
+            config.largerPronunciation -> said to line
+            else -> line to said
+        }
+    }
+
+    private fun lineText(i: Int): DeskLineText {
+        val next = lines.getOrNull(i + 1)?.timeMs
+        val (line, under) = shownLines(i)
+        return DeskLineText(DeskTiming.words(line, next), under?.let { DeskTiming.words(it, next) } ?: emptyList())
+    }
+
     private fun block(i: Int): DeskBlock = blocks.getOrPut(i) {
         if (blocks.size > 24) {
             blocks.clear()
             mirrors.clear()
         }
         val next = lines.getOrNull(i + 1)?.timeMs
-        var line = lines[i]
-        var under: LyricLine? = pronunciation?.getOrNull(i)?.takeIf { it.text.isNotBlank() && it.text != line.text }
-        if (under != null && config.pronunciation == DeskPronunciation.REPLACE) {
-            line = under
-            under = null
-        }
+        val (line, under) = shownLines(i)
         DeskDraw.block(
             DeskTiming.words(line, next),
             under?.let { DeskTiming.words(it, next) } ?: emptyList(),
@@ -122,11 +142,78 @@ internal class DeskScene(
     /**
      * Draws one pane. [index] is the line being sung, [spring] the eased 0..1 (it overshoots)
      * of the move into it, [stepped] true when it is the very next line, so there is a move.
+     * [sinceMs] is the time since the line changed; Text messages pops its bubble by it.
      */
-    fun draw(g: Graphics2D, pane: DeskPane, index: Int, positionMs: Long, spring: Float, stepped: Boolean, reduced: Boolean) {
+    fun draw(
+        g: Graphics2D,
+        pane: DeskPane,
+        index: Int,
+        positionMs: Long,
+        spring: Float,
+        stepped: Boolean,
+        reduced: Boolean,
+        sinceMs: Float = Float.MAX_VALUE,
+    ) {
         val sung = index >= 0 && !lines[index].isGap
         val prev = if (index < 0) -1 else if (sung) DeskTiming.neighbour(lines, index, -1) else DeskTiming.neighbour(lines, index + 1, -1)
         val next = DeskTiming.neighbour(lines, index, 1)
+        fun here(i: Int) = if (i >= 0 && onRight(i) == pane.right) i else -1
+        chat?.let { chat ->
+            val gone = ArrayList<Int>()
+            var at = prev
+            while (at >= 0 && gone.size < 3) {
+                gone.add(at)
+                at = DeskTiming.neighbour(lines, at, -1)
+            }
+            chat.draw(
+                g,
+                gone,
+                if (sung) index else -1,
+                next,
+                { onRight(it) == pane.right },
+                { column(onRight(it)).first - pane.x },
+                { column(onRight(it)).second },
+                screen.height * 0.47f - pane.y,
+                if (stepped && !reduced) sinceMs else Float.MAX_VALUE,
+                stepped && index > 0 && !lines[index - 1].isGap,
+                positionMs,
+                reduced,
+            )
+            return
+        }
+        lights?.let { lights ->
+            lights.draw(
+                g,
+                here(prev),
+                here(if (sung) index else -1),
+                here(next),
+                { column(onRight(it)).first - pane.x },
+                { column(onRight(it)).second },
+                { onRight(it) },
+                screen.height * 0.47f - pane.y,
+                pane.height,
+                if (stepped && !reduced) spring else 1f,
+                positionMs,
+                reduced,
+            )
+            return
+        }
+        columns?.let { column ->
+            column.draw(
+                g,
+                here(prev),
+                here(if (sung) index else -1),
+                here(next),
+                { column(onRight(it)).first - pane.x },
+                { column(onRight(it)).second },
+                { onRight(it) },
+                screen.height * 0.47f - pane.y,
+                if (stepped && !reduced) spring else 1f,
+                positionMs,
+                reduced,
+            )
+            return
+        }
         val current = if (sung) block(index) else null
         val t = if (stepped && !reduced) spring else 1f
         val fade = t.coerceIn(0f, 1f)

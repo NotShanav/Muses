@@ -63,4 +63,50 @@ class DesktopDeskLyricsTest {
         assertEquals(1f, DeskSpring.ease(1f))
         assertTrue((1..99).any { DeskSpring.ease(it / 100f) > 1.02f })
     }
+
+    @Test
+    fun onlyWholeLoveWordsTurnRed() {
+        listOf("Love", "kisses,", "(ishq)", "प्यार", "사랑해", "love's").forEach { assertTrue(DeskKeywords.isRomantic(it), it) }
+        listOf("glove", "heart", "dil", "lovely", "the", "...").forEach { assertTrue(!DeskKeywords.isRomantic(it), it) }
+    }
+
+    @Test
+    fun magazineBlowsUpTheLongestWordTheLaterOnATie() {
+        assertEquals(1, DeskColumnLook.bigWord(listOf("hold", "forever", "now")))
+        assertEquals(2, DeskColumnLook.bigWord(listOf("kiss", "me", "slow")))
+        assertEquals(-1, DeskColumnLook.bigWord(listOf("I", "a")))
+    }
+
+    @Test
+    fun softFocusIsSharpJustPastHalfTheWord() {
+        assertEquals(0f, DeskColumnLook.sharpness(0, 0, 1_000))
+        assertEquals(1f, DeskColumnLook.sharpness(550, 0, 1_000))
+    }
+
+    @Test
+    fun theBubblePopOvershootsAndSettles() {
+        assertEquals(0f, DeskChatLook.pop(0f))
+        assertEquals(1f, DeskChatLook.pop(1f))
+        assertTrue((1..99).any { DeskChatLook.pop(it / 100f) > 1.02f })
+    }
+
+    @Test
+    fun windowsLightFromTheStartOfTheWord() {
+        assertTrue(!DeskLightsLook.lit(999, 1_000, 2_000, 0f, false))
+        assertTrue(DeskLightsLook.lit(1_200, 1_000, 2_000, 0.1f, false))
+        assertTrue(!DeskLightsLook.lit(1_200, 1_000, 2_000, 0.9f, false))
+        assertTrue(DeskLightsLook.lit(1_000, 1_000, 2_000, 0.9f, true))
+    }
+
+    @Test
+    fun aWordsWindowsStayInsideTheGrid() {
+        val (cells, wide) = DeskLightsLook.cells("supercalifragilisticexpialidocious", 92)
+        assertTrue(wide <= 92 && cells.isNotEmpty())
+        assertTrue(cells.all { (x, y) -> x in 0 until wide && y in 0 until DeskLightsLook.ROWS })
+    }
+
+    @Test
+    fun loveWordsLightRed() {
+        listOf(0f, 0.3f, 0.9f).forEach { assertTrue(DeskLightsLook.colour(it, true).let { c -> c.red > c.green + 30 }) }
+    }
 }

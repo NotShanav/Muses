@@ -768,3 +768,35 @@ Ctrl+Alt+drag moves the lyrics; each style and side keeps its own spot, with a r
 `DesktopDeskLyrics{,Scene,SettingsUi,Windows}.kt`, `DesktopVoiceRecorder.kt`, `HANDOFF.md`. Deleted: none.
 ### Exact next step
 Push, test minimize and dragging; if the mic still fails send the `mic:` line from desktop.log.
+
+## DL5 New lyric styles, part 1 of 2 (NOT compiled by Gradle)
+### Did
+Soft focus and Magazine, with faint gone and coming lines, reading under each word, rose-red love words (Magazine) and a "Larger pronunciation" switch (settings and tray). Magazine is smaller than the mock-up (3.7 %, big word 1.6x).
+The lyric files and `DesktopDeskLyricsTest` were compiled alone with kotlinc 2.2.0: 10 tests pass, frames rendered on the wallpaper. Settings UI and tray edits NOT compiled.
+### Files
+New: `DesktopDeskLyrics{Column,Keywords}.kt`, 4 fonts and 2 licences in `resources/desklyrics/`, `docs/plans/DL5-*`. Edited: `DesktopDeskLyrics{,Model,Render,Scene,SettingsUi}.kt`, the test, `NOTICE.md`.
+### Deleted
+None.
+### Decisions
+Big word = longest, the later one on a tie. "heart" and "dil" are not keywords (too frequent). Auto does not pick the new styles. Backdrop unchanged.
+### Deferred
+Text messages, Window lights. Real Windows check.
+### Exact next step
+DL5 part 2: read `docs/plans/DL5-part2.md`.
+
+## DL5 New lyric styles, part 2 of 2 (NOT compiled by Gradle)
+### Did
+Text messages (two sung bubbles, the current one, typing dots that pop into the next bubble on its side) and Window lights (92-column window grid, small warm gone and cool coming lines, rose-red love words).
+The lyric files and `DesktopDeskLyricsTest` were compiled alone with kotlinc 2.2.0: 14 tests pass, frames rendered on the mock-up wallpaper. The older styles (`AUTO` aside) render pixel-identical to part 1 on one mid-line frame each, left, right and alternate. The one-line change in `DesktopDeskLyrics.kt` was NOT compiled. Nothing was run on Windows.
+### Files
+New: `DesktopDeskLyrics{Chat,Lights}.kt`. Edited: `DesktopDeskLyrics{,Column,Keywords,Model,Render,Scene}.kt`, the test, `HANDOFF.md`.
+### Deleted
+None.
+### Decisions
+Text messages: the dots stay at a fixed height and older bubbles move up. Readings are 1.2 % as in the mock-up (spec says 1.4 %). Position "Alternate" splits one chat: grey on the left of the screen, blue on the right. The dots' wave follows the song, so it holds still when paused; with reduced motion it is off. Very long lines can leave room for only one older bubble.
+Window lights: right side is right-aligned. Reduced motion lights a whole word at once. Gone and coming lines shrink, or are left out, beside a very long line. A small soft edge sits behind them only.
+Auto does not pick either style. Backdrop unchanged.
+### Deferred
+Real Windows check (fonts for non-Latin scripts, frame cost, animation smoothness).
+### Exact next step
+Build the desktop app on Windows, then pick each new style from the tray and try left, right, pause, seek and Reduce animations.

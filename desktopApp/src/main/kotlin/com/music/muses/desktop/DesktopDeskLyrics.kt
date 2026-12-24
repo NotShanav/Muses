@@ -104,6 +104,7 @@ object DesktopDeskLyrics {
             genreLookup = persistence.boolean("desk_lyrics_genre", true),
             keepClearOfClock = persistence.boolean("desk_lyrics_keep_clock", true),
             clock = if (area.size == 4) DeskClockArea(area[0], area[1], area[2], area[3]) else d.clock,
+            largerPronunciation = persistence.boolean("desk_lyrics_larger_said", false),
         )
     }
 
@@ -115,6 +116,7 @@ object DesktopDeskLyrics {
         persistence.saveBoolean("desk_lyrics_genre", c.genreLookup)
         persistence.saveBoolean("desk_lyrics_keep_clock", c.keepClearOfClock)
         persistence.saveString("desk_lyrics_clock", "${c.clock.left},${c.clock.right},${c.clock.top},${c.clock.bottom}")
+        persistence.saveBoolean("desk_lyrics_larger_said", c.largerPronunciation)
     }
 
     private fun publishTray() {
@@ -133,6 +135,11 @@ object DesktopDeskLyrics {
                     DeskTrayItem("Style", children = styles),
                     DeskTrayItem("Position", children = sides),
                     DeskTrayItem("Pronunciation", children = said),
+                    DeskTrayItem(
+                        "Larger pronunciation",
+                        c.largerPronunciation,
+                        { update { it.copy(largerPronunciation = !it.largerPronunciation) } },
+                    ),
                 ),
             ),
         )
@@ -407,7 +414,7 @@ object DesktopDeskLyrics {
                 g.composite = java.awt.AlphaComposite.Src
                 g.drawImage(backdrop, 0, 0, null)
                 g.composite = java.awt.AlphaComposite.SrcOver
-                current.draw(g, layer.pane, index, position, spring, stepped, reduced)
+                current.draw(g, layer.pane, index, position, spring, stepped, reduced, elapsed)
                 g.dispose()
                 if (!layer.show(image)) statusState.value = "Windows refused the desktop layer"
                 else statusState.value = "Showing on the ${layer.hostName}, ${style.label} style, lyrics from ${lyrics.source}"

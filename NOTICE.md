@@ -14,3 +14,5 @@ Third-party components and their licenses are listed in the app under Settings, 
 In `desktopApp/src/main/resources/desklyrics/`, with their licence texts beside them: Inter, Anton, Caveat and
 Cormorant Garamond (SIL Open Font License 1.1; Inter, Caveat and Cormorant are static instances of the variable
 fonts) and Special Elite (Apache License 2.0), all from github.com/google/fonts.
+Also for the column styles, both OFL 1.1: Instrument Serif Italic and Bricolage Grotesque ExtraBold (a static instance),
+plus static Medium and Bold instances of Inter.

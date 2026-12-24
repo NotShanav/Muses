@@ -28,6 +28,12 @@ internal object DeskFonts {
     private val caveat by lazy { load("caveat.ttf") }
     private val cormorant by lazy { load("cormorant.ttf") }
 
+    // The column styles' faces.
+    val serifItalic by lazy { load("instrumentserif.ttf") }
+    val grotesque by lazy { load("bricolage.ttf") }
+    val medium by lazy { load("inter-medium.ttf") }
+    val bold by lazy { load("inter-bold.ttf") }
+
     // Windows faces for the scripts the style fonts do not cover.
     private val fallbacks by lazy {
         listOf("Segoe UI", "Nirmala UI", "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei", "Leelawadee UI")
@@ -52,8 +58,10 @@ internal object DeskFonts {
         else -> inter
     }
 
-    fun forText(text: String, style: DeskStyle, size: Float): Font {
-        val own = face(style)
+    fun forText(text: String, style: DeskStyle, size: Float): Font = fit(face(style), text, size)
+
+    /** [own], or a Windows face when it cannot write [text]. */
+    fun fit(own: Font, text: String, size: Float): Font {
         if (own.canDisplayUpTo(text) == -1) return own.deriveFont(size)
         val other = fallbacks.firstOrNull { it.canDisplayUpTo(text) == -1 } ?: Font(Font.DIALOG, Font.BOLD, 1)
         return other.deriveFont(size)

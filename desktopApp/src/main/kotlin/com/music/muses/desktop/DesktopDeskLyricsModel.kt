@@ -12,6 +12,10 @@ internal enum class DeskStyle(val label: String) {
     TYPEWRITER("Typewriter"),
     ROOFTOP("Rooftop"),
     REFLECTION("Reflection"),
+    FOCUS("Soft focus"),
+    MAGAZINE("Magazine"),
+    TEXTS("Text messages"),
+    WINDOWS("Window lights"),
 }
 
 internal enum class DeskSide(val label: String) { LEFT("Left"), RIGHT("Right"), ALTERNATE("Alternate each line") }
@@ -38,6 +42,8 @@ internal data class DeskConfig(
     val genreLookup: Boolean = true,
     val keepClearOfClock: Boolean = true,
     val clock: DeskClockArea = DeskClockArea(),
+    /** Swaps the line and its reading, when the reading is shown under it. */
+    val largerPronunciation: Boolean = false,
 )
 
 /** One word on screen. [start] and [end] are its characters in the line's text. */

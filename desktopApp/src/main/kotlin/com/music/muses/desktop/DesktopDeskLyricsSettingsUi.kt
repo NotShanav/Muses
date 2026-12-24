@@ -49,6 +49,13 @@ internal fun DesktopDeskLyricsSettingsRows(
             DesktopDeskLyrics.update { it.copy(pronunciation = v) }
         }
     }
+    if (config.pronunciation == DeskPronunciation.UNDER) {
+        toggle(
+            "Larger pronunciation",
+            "Show the pronunciation large and the original small under it.",
+            config.largerPronunciation,
+        ) { on -> DesktopDeskLyrics.update { it.copy(largerPronunciation = on) } }
+    }
     toggle(
         "Look up genre for Auto style",
         "Sends the song title and artist to Apple's iTunes search.",
