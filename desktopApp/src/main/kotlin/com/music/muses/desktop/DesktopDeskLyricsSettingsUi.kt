@@ -25,7 +25,7 @@ internal fun DesktopDeskLyricsSettingsRows(
     val config by DesktopDeskLyrics.config.collectAsState()
     toggle(
         "Desktop lyrics (experimental)",
-        "Animated lyrics on the wallpaper, behind your icons. Clicks pass through.",
+        "Animated lyrics on your desktop, behind your apps. Clicks pass through.",
         config.enabled,
     ) { on -> DesktopDeskLyrics.update { it.copy(enabled = on) } }
     if (!config.enabled) return

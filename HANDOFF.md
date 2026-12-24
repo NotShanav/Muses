@@ -750,3 +750,13 @@ Push, send CI `e: ` lines. Then on 24H2: icons stay above the text, clicks pass 
 `DesktopDevMode.kt`, `HANDOFF.md`. Deleted: none.
 ### Exact next step
 Push again; send any new `e: ` lines.
+
+## DL3 Desktop lyrics not visible (NOT compiled by Gradle, project tests NOT run)
+### Did
+On Windows build 26300 a layered child of Progman is never painted, above or below the icon view. A layered top-level window is. The panes are now top-level click-through windows kept just above Progman.
+### Files
+`DesktopDeskLyricsWindows.kt`, `DesktopDeskLyricsSettingsUi.kt`, `HANDOFF.md`. Deleted: none.
+### Decisions
+Lyrics now draw over desktop icons instead of behind them. Cover detection ignores windows below the desktop.
+### Exact next step
+Push, then on the laptop check: lyrics visible, Win+D keeps them, clicks pass through, apps stay above.

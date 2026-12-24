@@ -11,11 +11,12 @@ import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
 
 /**
- * The wallpaper layer: click-through layered child windows behind the desktop icons.
+ * The desktop layer: click-through layered top-level windows kept just above the desktop window
+ * and therefore behind every app.
  *
- * Windows 11 24H2 keeps the icon view and WorkerW inside Progman, so the window is a child of
- * Progman placed directly under the icons. Older builds take a child of the wallpaper WorkerW.
- * Everything here runs on the one desktop-lyrics thread, which also pumps its messages.
+ * They are not children of Progman: on Windows build 26300 such a child reports visible and
+ * accepts its bitmap, yet is never painted. Everything here runs on the one desktop-lyrics
+ * thread, which also pumps its messages.
  */
 internal object DeskWin {
     interface EnumProc : StdCallLibrary.StdCallCallback {
@@ -23,10 +24,9 @@ internal object DeskWin {
     }
 
     interface User32 : StdCallLibrary {
-        fun FindWindow(className: String?, title: String?): Pointer?
-        fun FindWindowEx(parent: Pointer?, after: Pointer?, className: String?, title: String?): Pointer?
-        fun SendMessageTimeout(window: Pointer, message: Int, w: Pointer?, l: Pointer?, flags: Int, timeout: Int, result: PointerByReference?): Pointer?
         fun EnumWindows(proc: EnumProc, data: Pointer?): Boolean
+        fun FindWindow(className: String?, title: String?): Pointer?
+        fun GetWindow(window: Pointer, command: Int): Pointer?
         fun CreateWindowEx(ex: Int, className: String, title: String?, style: Int, x: Int, y: Int, w: Int, h: Int, parent: Pointer?, menu: Pointer?, instance: Pointer?, param: Pointer?): Pointer?
         fun DestroyWindow(window: Pointer): Boolean
         fun IsWindow(window: Pointer): Boolean
@@ -66,14 +66,17 @@ internal object DeskWin {
     private val shell by lazy { Native.load("shell32", Shell32::class.java, W32APIOptions.DEFAULT_OPTIONS) }
     private val dwm by lazy { Native.load("dwmapi", Dwm::class.java, W32APIOptions.DEFAULT_OPTIONS) }
 
-    private const val WS_CHILD = 0x40000000
+    private const val WS_POPUP = 0x80000000.toInt()
+    private const val EX_TOPMOST = 0x00000008
+    private const val EX_TOOLWINDOW = 0x00000080 // no taskbar button, not in Alt+Tab
     private const val EX_LAYERED = 0x00080000
     private const val EX_TRANSPARENT = 0x00000020
     private const val EX_NOACTIVATE = 0x08000000
-    private const val EX_NOREDIRECTION = 0x00200000
     private const val SWP_NOACTIVATE = 0x0010
+    private const val SWP_NOZORDER = 0x0004
 
-    private class Host(val parent: Pointer, val icons: Pointer?, val name: String)
+    /** Our own open windows. Only the lyrics thread touches this. */
+    private val own = HashSet<Pointer>()
 
     fun screen(): DeskScreen {
         val width = user.GetSystemMetrics(0)
@@ -89,47 +92,40 @@ internal object DeskWin {
         return user.SystemParametersInfo(0x1042, 0, value, 0) && value.getInt(0) == 0
     }
 
-    private fun findHost(): Host? {
-        val progman = user.FindWindow("Progman", null) ?: return null
-        // Asks the shell to create the wallpaper WorkerW.
-        user.SendMessageTimeout(progman, 0x052C, Pointer.createConstant(0xD), Pointer.createConstant(1), 0, 1000, PointerByReference())
-        val icons = user.FindWindowEx(progman, null, "SHELLDLL_DefView", null)
-        if (icons != null && user.GetWindowLong(progman, -20) and EX_NOREDIRECTION != 0) {
-            return Host(progman, icons, "Windows 11 24H2 desktop")
-        }
-        var worker: Pointer? = null
-        user.EnumWindows(object : EnumProc {
-            override fun callback(window: Pointer?, data: Pointer?): Boolean {
-                if (window != null && user.FindWindowEx(window, null, "SHELLDLL_DefView", null) != null) {
-                    worker = user.FindWindowEx(null, window, "WorkerW", null)
-                }
-                return true
-            }
-        }, null)
-        worker?.let { return Host(it, null, "wallpaper WorkerW") }
-        return if (icons != null) Host(progman, icons, "Progman fallback") else null
-    }
-
     /** One pane's window and its bitmap. */
     class Layer private constructor(
         private val window: Pointer,
-        private val icons: Pointer?,
         private val dc: Pointer,
         private val bitmap: Pointer,
         private val bits: Pointer,
         val pane: DeskPane,
-        val hostName: String,
     ) {
+        val hostName = "desktop (separate window)"
+
         private var shown = false
 
         fun alive(): Boolean = user.IsWindow(window)
 
-        /** Keeps the window just under the icons. */
+        /**
+         * Keeps the window directly above the desktop. "Show desktop" raises the desktop over
+         * other windows, so a plain send-to-bottom would hide the lyrics there.
+         */
         fun place() {
-            user.SetWindowPos(
-                window, icons, pane.x - user.GetSystemMetrics(76), pane.y - user.GetSystemMetrics(77),
-                pane.width, pane.height, SWP_NOACTIVATE,
-            )
+            val desktop = user.FindWindow("Progman", null)
+            var above = desktop?.let { user.GetWindow(it, 3) } // GW_HWNDPREV
+            var placed = false
+            while (above != null && above in own) {
+                if (above == window) placed = true
+                above = user.GetWindow(above, 3)
+            }
+            val after = when {
+                desktop == null -> Pointer.createConstant(1) // HWND_BOTTOM
+                // Never follow a topmost window: that would make this one topmost too.
+                above == null || user.GetWindowLong(above, -20) and EX_TOPMOST != 0 -> null // HWND_TOP
+                else -> above
+            }
+            val order = if (placed) SWP_NOZORDER else 0
+            user.SetWindowPos(window, after, pane.x, pane.y, pane.width, pane.height, SWP_NOACTIVATE or order)
         }
 
         fun show(image: BufferedImage): Boolean {
@@ -152,6 +148,7 @@ internal object DeskWin {
         }
 
         fun close() {
+            own.remove(window)
             if (user.IsWindow(window)) user.DestroyWindow(window)
             gdi.DeleteDC(dc)
             gdi.DeleteObject(bitmap)
@@ -159,10 +156,9 @@ internal object DeskWin {
 
         companion object {
             fun open(pane: DeskPane): Layer? {
-                val host = findHost() ?: return null
                 val window = user.CreateWindowEx(
-                    EX_LAYERED or EX_TRANSPARENT or EX_NOACTIVATE, "Static", "Muses desktop lyrics",
-                    WS_CHILD, 0, 0, pane.width, pane.height, host.parent, null, null, null,
+                    EX_LAYERED or EX_TRANSPARENT or EX_NOACTIVATE or EX_TOOLWINDOW, "Static", "Muses desktop lyrics",
+                    WS_POPUP, pane.x, pane.y, pane.width, pane.height, null, null, null, null,
                 ) ?: return null
                 val info = Memory(44).apply {
                     clear()
@@ -180,7 +176,8 @@ internal object DeskWin {
                     return null
                 }
                 gdi.SelectObject(dc, bitmap)
-                return Layer(window, host.icons, dc, bitmap, bits.value, pane, host.name).also { it.place() }
+                own.add(window)
+                return Layer(window, dc, bitmap, bits.value, pane).also { it.place() }
             }
         }
     }
@@ -204,14 +201,17 @@ internal object DeskWin {
         val out = ArrayList<IntArray>()
         user.EnumWindows(object : EnumProc {
             override fun callback(window: Pointer?, data: Pointer?): Boolean {
-                if (window == null || !user.IsWindowVisible(window) || user.IsIconic(window)) return true
+                if (window == null) return true
+                val name = CharArray(64)
+                val kind = String(name, 0, user.GetClassName(window, name, name.size))
+                // Top to bottom: anything below the desktop cannot cover it.
+                if (kind == "Progman") return false
+                if (!user.IsWindowVisible(window) || user.IsIconic(window)) return true
                 if (user.GetWindowLong(window, -20) and EX_TRANSPARENT != 0) return true
                 val cloaked = IntByReference()
                 dwm.DwmGetWindowAttribute(window, 14, cloaked, 4)
                 if (cloaked.value != 0) return true
-                val name = CharArray(64)
-                val length = user.GetClassName(window, name, name.size)
-                if (String(name, 0, length) in setOf("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")) return true
+                if (kind in setOf("WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")) return true
                 val rect = IntArray(4)
                 if (user.GetWindowRect(window, rect)) out.add(rect)
                 return true
