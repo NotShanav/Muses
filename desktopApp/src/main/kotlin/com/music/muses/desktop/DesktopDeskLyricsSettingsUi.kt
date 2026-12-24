@@ -39,7 +39,13 @@ internal fun DesktopDeskLyricsSettingsRows(
         TextButton(onClick = { DesktopDeskLyrics.resetPositions() }) { Text("Reset positions") }
     }
     if (rowVisible("Lyric style", "desktop lyrics font genre")) {
-        DeskChoice("Style", DeskStyle.entries, config.style, { it.label }) { v -> DesktopDeskLyrics.update { it.copy(style = v) } }
+        val kept by DesktopDeskLyrics.remembered.collectAsState()
+        DeskChoice("Style", DeskStyle.entries, kept ?: config.style, { it.label }) { v -> DesktopDeskLyrics.pickStyle(v) }
+        Text(
+            if (kept != null) "This song's style is remembered." else "Pick a style while a song plays and it is remembered for that song.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (kept != null) TextButton(onClick = { DesktopDeskLyrics.forgetSongStyle() }) { Text("Forget this song's style") }
     }
     if (rowVisible("Lyric position", "desktop lyrics left right")) {
         DeskChoice("Position", DeskSide.entries, config.side, { it.label }) { v -> DesktopDeskLyrics.update { it.copy(side = v) } }

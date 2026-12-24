@@ -129,7 +129,7 @@ internal object DeskDraw {
     }
 
     /** Greedy wrap into rows. Returns the boxes and the height used. */
-    private fun flow(words: List<DeskWord>, style: DeskStyle, size: Float, width: Int, centred: Boolean, top: Float): Pair<List<DeskBox>, Float> {
+    private fun flow(words: List<DeskWord>, style: DeskStyle, size: Float, width: Int, centred: Boolean, top: Float, right: Boolean = false): Pair<List<DeskBox>, Float> {
         val space = size * 0.27f
         val rows = ArrayList<MutableList<Item>>()
         var used = 0f
@@ -152,7 +152,7 @@ internal object DeskDraw {
             var total = 0f
             row.forEachIndexed { i, it -> total += it.width + if (i > 0 && row[i - 1].word.spaceAfter) space else 0f }
             val rtl = isRtl(row.first().shown)
-            val start = if (centred) (width - total) / 2f else if (rtl) width - total else 0f
+            val start = if (centred) (width - total) / 2f else if (rtl || right) width - total else 0f
             var x = if (rtl) start + total else start
             row.forEachIndexed { i, it ->
                 val gap = if (i > 0 && row[i - 1].word.spaceAfter) space else 0f
@@ -166,7 +166,7 @@ internal object DeskDraw {
     }
 
     /** Poster: one word per row, each filling the column, never taller than 230 px (scaled). */
-    private fun stack(words: List<DeskWord>, width: Int, maxSize: Float, maxHeight: Float): Pair<List<DeskBox>, Float> {
+    private fun stack(words: List<DeskWord>, width: Int, maxSize: Float, maxHeight: Float, right: Boolean): Pair<List<DeskBox>, Float> {
         val items = words.mapIndexed { i, w ->
             val probe = item(w, i, DeskStyle.POSTER, maxSize)
             val size = if (probe.width > width) maxSize * width / probe.width else maxSize
@@ -178,7 +178,7 @@ internal object DeskDraw {
         val boxes = items.map { (first, size) ->
             val s = size * shrink
             val it = if (shrink < 1f) item(first.word, first.index, DeskStyle.POSTER, s) else first
-            val box = DeskBox(it.word, it.index, it.shown, 0f, y + s * 0.95f, it.width, y, s * 1.08f, it.layout, isRtl(it.shown))
+            val box = DeskBox(it.word, it.index, it.shown, if (right) width - it.width else 0f, y + s * 0.95f, it.width, y, s * 1.08f, it.layout, isRtl(it.shown))
             y += s * 1.08f
             box
         }
@@ -192,18 +192,19 @@ internal object DeskDraw {
         width: Int,
         scale: Float,
         maxHeight: Float,
+        right: Boolean = false,
     ): DeskBlock {
         val centred = style == DeskStyle.REFLECTION
         var size = DeskFonts.baseSize(style) * scale
-        var main = if (style == DeskStyle.POSTER) stack(words, width, size, maxHeight) else flow(words, style, size, width, centred, 0f)
+        var main = if (style == DeskStyle.POSTER) stack(words, width, size, maxHeight, right) else flow(words, style, size, width, centred, 0f, right)
         while (style != DeskStyle.POSTER && main.second > maxHeight && size > 24f * scale) {
             size *= 0.9f
-            main = flow(words, style, size, width, centred, 0f)
+            main = flow(words, style, size, width, centred, 0f, right)
         }
         val subSize = (DeskFonts.baseSize(if (style == DeskStyle.POSTER) DeskStyle.CLEAN else style) * 0.46f) * scale
         val subStyle = if (style == DeskStyle.POSTER) DeskStyle.CLEAN else style
         val sub = if (pronunciation.isEmpty()) emptyList<DeskBox>() to 0f
-        else flow(pronunciation, subStyle, subSize, width, centred, main.second + 8f * scale)
+        else flow(pronunciation, subStyle, subSize, width, centred, main.second + 8f * scale, right)
         val extra = if (pronunciation.isEmpty()) 0f else sub.second + 8f * scale
         return DeskBlock(main.first, sub.first, width, (main.second + extra).toInt() + 1)
     }

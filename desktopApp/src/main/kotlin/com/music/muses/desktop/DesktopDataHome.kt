@@ -34,7 +34,7 @@ internal object DesktopDataHome {
     const val ENV: String = "MUSES_DATA_DIR"
 
     /** The folders under the data root that hold durable data. */
-    val NAMES: List<String> = listOf("voice", "covers", "boot-images")
+    val NAMES: List<String> = listOf("voice", "covers", "boot-images", "desk-lyrics")
 
     private const val KEY_OVERRIDE = "data_dir_override"
     private const val KEY_KEEP = "keep_data_outside_install"

@@ -47,6 +47,34 @@ object DesktopDeskLyrics {
         persistence.saveString(key, "$x,$y")
     }
 
+    private val songStyles by lazy {
+        DeskSongStyles { DesktopDataHome.folder(DeskSongStyles.FOLDER).resolve(DeskSongStyles.FILE) }
+    }
+
+    private val rememberedState = MutableStateFlow<DeskStyle?>(null)
+
+    /** The style kept for the current song, or null when it follows the general choice. */
+    internal val remembered: StateFlow<DeskStyle?> = rememberedState
+
+    private fun currentSong(): Song? = synchronized(lock) { playback }?.invoke()?.song
+
+    /** A style picked by the person: the general choice, and kept for the song that is playing. */
+    internal fun pickStyle(style: DeskStyle) {
+        currentSong()?.let {
+            songStyles.put(it.videoId, style, "${it.title} - ${it.artist}")
+            rememberedState.value = style
+        }
+        update { it.copy(style = style) }
+        publishTray()
+    }
+
+    internal fun forgetSongStyle() {
+        val song = currentSong() ?: return
+        songStyles.remove(song.videoId)
+        rememberedState.value = null
+        publishTray()
+    }
+
     internal fun resetPositions() {
         DeskStyle.entries.forEach { style ->
             listOf("LEFT", "RIGHT", "CENTRE").forEach { side ->
@@ -122,7 +150,9 @@ object DesktopDeskLyrics {
     private fun publishTray() {
         if (!DesktopPlatform.isWindows || synchronized(lock) { playback } == null) return
         val c = state.value
-        val styles = DeskStyle.entries.map { s -> DeskTrayItem(s.label, c.style == s, { update { it.copy(style = s) } }) }
+        val kept = rememberedState.value
+        val styles = DeskStyle.entries.map { s -> DeskTrayItem(s.label, (kept ?: c.style) == s, { pickStyle(s) }) } +
+            listOfNotNull(kept?.let { DeskTrayItem("Forget this song's style", false, { forgetSongStyle() }) })
         val sides = DeskSide.entries.map { s -> DeskTrayItem(s.label, c.side == s, { update { it.copy(side = s) } }) }
         val said = DeskPronunciation.entries.map { p ->
             DeskTrayItem(p.label, c.pronunciation == p, { update { it.copy(pronunciation = p) } })
@@ -338,6 +368,8 @@ object DesktopDeskLyrics {
                 songId = song.videoId
                 index = -2
                 closeLayers()
+                rememberedState.value = songStyles[song.videoId]
+                publishTray()
             }
             if (hidden) {
                 statusState.value = "Paused: desktop is covered"
@@ -354,7 +386,7 @@ object DesktopDeskLyrics {
                     if (answer is LyricsTranslation.RomanizationResult.Romanized) romanized = Romanized(lyrics, answer.lines)
                 }
             }
-            if (c.style == DeskStyle.AUTO && c.genreLookup && askedGenre != song.videoId) {
+            if ((rememberedState.value ?: c.style) == DeskStyle.AUTO && c.genreLookup && askedGenre != song.videoId) {
                 askedGenre = song.videoId
                 scope.launch { genre = song.videoId to DeskGenreLookup.genre(song.title, song.artist) }
             }
@@ -365,7 +397,7 @@ object DesktopDeskLyrics {
 
             val said = romanized?.takeIf { it.of === lyrics && c.pronunciation != DeskPronunciation.OFF }?.lines
             val found = genre?.takeIf { it.first == song.videoId && c.genreLookup }?.second
-            val style = DeskGenre.resolve(c.style, found, song.title, song.albumName)
+            val style = DeskGenre.resolve(rememberedState.value ?: c.style, found, song.title, song.albumName)
             val key = listOf(lyrics, said, style, c, screen)
             if (scene == null || key != sceneKey) {
                 sceneKey = key

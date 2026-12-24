@@ -104,8 +104,13 @@ internal class DeskScene(
             column(onRight(i)).second,
             s,
             (screen.workBottom - screen.workTop) * (if (style == DeskStyle.POSTER) 0.64f else if (centred) 0.2f else 0.42f),
+            onRight(i),
         )
     }
+
+    /** How far a shrunk block moves over so that, on the right, it stays flush with the column. */
+    private fun slack(line: Int, block: DeskBlock, scale: Float): Float =
+        if (!centred && onRight(line)) block.width * (1f - scale) else 0f
 
     private class Slot(val y: Float, val scale: Float, val alpha: Float)
 
@@ -227,7 +232,7 @@ internal class DeskScene(
             val y = (from?.y ?: to.y) + (to.y - (from?.y ?: to.y)) * t
             val scale = (from?.scale ?: to.scale) + (to.scale - (from?.scale ?: to.scale)) * t
             val alpha = (from?.alpha ?: 0f) + (to.alpha - (from?.alpha ?: 0f)) * fade
-            val x = column(onRight(i)).first - pane.x - pad * scale.toDouble()
+            val x = column(onRight(i)).first + slack(i, b, scale) - pane.x - pad * scale.toDouble()
             val img = b.blurred(pad, (6 * s).toInt().coerceAtLeast(2), DeskDraw.still(b))
             DeskDraw.put(g, img, x, (y - pane.y - pad * scale).toDouble(), scale.toDouble(), alpha)
         }
@@ -251,7 +256,7 @@ internal class DeskScene(
         lg.translate(pad, pad)
         DeskDraw.live(lg, current, style, positionMs, s, reduced)
         lg.dispose()
-        val x = (colX - pane.x - pad * scale).toDouble()
+        val x = (colX + slack(index, current, scale) - pane.x - pad * scale).toDouble()
         DeskDraw.put(g, live, x, (y - pane.y - pad * scale).toDouble(), scale.toDouble(), alpha)
         if (centred) {
             val image = mirrors.getOrPut(index) { DeskDraw.mirror(current.sharp(pad, DeskDraw.still(current))) }
