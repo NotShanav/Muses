@@ -86,7 +86,7 @@ internal fun DesktopDeskLyricsSettingsRows(
 private fun <T> DeskChoice(title: String, choices: List<T>, picked: T, label: (T) -> String, onPick: (T) -> Unit) {
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(title, style = MaterialTheme.typography.bodyMedium)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.desktopHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             choices.forEach { choice ->
                 FilterChip(selected = choice == picked, onClick = { onPick(choice) }, label = { Text(label(choice)) })
             }

@@ -539,7 +539,7 @@ private fun <T> BudsSegmented(items: List<T>, selected: T?, label: (T) -> String
 @Composable
 private fun BudsEqRow(presets: List<BudsEqPreset>, selectedId: Int?, onPick: (Int) -> Unit) {
     val scrolls = BudsChipLogic.eqScrolls(presets.size)
-    val rowModifier = if (scrolls) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
+    val rowModifier = if (scrolls) Modifier.fillMaxWidth().desktopHorizontalScroll() else Modifier.fillMaxWidth()
     Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (preset in presets) {
             val chipModifier = if (scrolls) Modifier else Modifier.weight(1f)

@@ -1,5 +1,10 @@
 package com.music.muses.desktop
 
+import com.music.muses.ui.player.trackChange
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Rect
+import com.music.muses.ui.player.PlayerExtras
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -198,6 +203,10 @@ internal fun DesktopPillHost(
     onSeek: (Long) -> Unit = {},
 ) {
     val custom by DesktopAdvancedAppearance.config.collectAsState()
+    val trackedArt = artworkModifier.onGloballyPositioned {
+        val at = it.positionInWindow()
+        PlayerExtras.pillArt = Rect(at.x, at.y, at.x + it.size.width, at.y + it.size.height)
+    }
     val liquid = desktopLiquidPillActive(custom.pillConfig.pillMaterial, custom.miniPlayerMaterial, DesktopGlassShader.available)
     if (liquid) {
         DesktopLiquidPill(
@@ -213,7 +222,7 @@ internal fun DesktopPillHost(
             onRepeatModeChange = onRepeatModeChange,
             onExpandPlayer = onExpandPlayer,
             onOpenPillStudio = onOpenPillStudio,
-            artworkModifier = artworkModifier,
+            artworkModifier = trackedArt,
             onPlayPause = onPlayPause,
             onPrevious = onPrevious,
             onNext = onNext,
@@ -236,7 +245,7 @@ internal fun DesktopPillHost(
             onRepeatModeChange = onRepeatModeChange,
             onExpandPlayer = onExpandPlayer,
             onOpenPillStudio = onOpenPillStudio,
-            artworkModifier = artworkModifier,
+            artworkModifier = trackedArt,
             onPlayPause = onPlayPause,
             onPrevious = onPrevious,
             onNext = onNext,
@@ -499,7 +508,7 @@ internal fun DesktopLiquidPill(
                     transitionTarget = !preview,
                 )
                 "metadata" -> if (showMetadata || custom.miniPlayerProgress != DesktopMiniProgress.HIDDEN) Column(
-                    Modifier.fillMaxWidth(), // no dark scrim behind the text: the glass stays clear
+                    Modifier.fillMaxWidth().trackChange(song.videoId, MusesMotion.reduceNow()), // no dark scrim behind the text: the glass stays clear
                     verticalArrangement = Arrangement.Center,
                 ) {
                     if (showMetadata) {
@@ -593,9 +602,7 @@ internal fun DesktopLiquidPill(
                         }
                     }
                 }
-                "previous" -> if (!(pillNarrow && pillTouch)) DesktopSpringButton(onClick = onPrevious, enabled = previousEnabled, size = 34.dp) {
-                    Icon(Icons.Rounded.FastRewind, "Previous", tint = if (previousEnabled) Color.White else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(19.dp))
-                }
+                "previous" -> if (!(pillNarrow && pillTouch)) PillSkipButton(previous = true, onClick = onPrevious, tint = if (previousEnabled) Color.White else Color.White.copy(alpha = 0.35f), enabled = previousEnabled)
                 "play" -> DesktopSpringButton(onClick = onPlayPause, size = 38.dp) {
                     Box(
                         Modifier.size(36.dp).clip(CircleShape)
@@ -603,24 +610,10 @@ internal fun DesktopLiquidPill(
                             .border(0.8.dp, Color.White.copy(alpha = 0.30f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        // Play and pause cross-fade, so the icon morphs instead of jumping.
-                        Crossfade(
-                            targetState = isPlaying,
-                            animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
-                            label = "liquidPlayPause",
-                        ) { playing ->
-                            Icon(
-                                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                if (playing) "Pause" else "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(23.dp),
-                            )
-                        }
+                        PillPlayPauseIcon(isPlaying, 23.dp)
                     }
                 }
-                "next" -> DesktopSpringButton(onClick = onNext, size = 34.dp) {
-                    Icon(Icons.Rounded.FastForward, DesktopStrings["widget_next", "Next"], tint = Color.White, modifier = Modifier.size(19.dp))
-                }
+                "next" -> PillSkipButton(previous = false, onClick = onNext, tint = Color.White)
                 "shuffle" -> if (showShuffle && !pillNarrow) DesktopSpringButton(onClick = { onShuffleChange(!shuffle) }, size = 34.dp) {
                     Icon(MusesIcons.Shuffle, "Shuffle", tint = if (shuffle) Color.White else Color.White.copy(alpha = 0.45f), modifier = Modifier.size(17.dp))
                 }
@@ -662,7 +655,7 @@ internal fun DesktopLiquidPill(
         }
         // Artwork transition: title/artist/progress and controls fade in with the reveal (not in the Studio preview).
         val drawPillElement: @Composable (String) -> Unit = { id ->
-            if (id == "artwork" || preview) drawPillElementRaw(id) else PillRevealFade { drawPillElementRaw(id) }
+            if (id == "artwork" || id == "previous" || id == "play" || id == "next" || preview) drawPillElementRaw(id) else PillRevealFade { drawPillElementRaw(id) }
         }
         Row(
             Modifier.fillMaxSize().padding(horizontal = if (pillNarrow) 10.dp else 16.dp, vertical = 6.dp),
@@ -703,15 +696,11 @@ private fun LiquidPillArtwork(
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation() }) {
             val art = song.videoId to song.thumbnailUrl
-            if (instantTrackChange || (transitionTarget && artRevealing)) {
-                DesktopArtwork(art.second, Modifier.fillMaxSize(), px = ROW_ART_PX)
-            } else {
-                Crossfade(
-                    targetState = art,
-                    animationSpec = tween(durationMillis = durationMs.coerceIn(100, 800)),
+            Crossfade(
+                targetState = art,
+                animationSpec = tween(durationMillis = if (instantTrackChange || (transitionTarget && artRevealing)) 0 else durationMs.coerceIn(100, 800)),
                     label = "liquidPillArtworkTrackChange",
                 ) { (_, thumbnail) -> DesktopArtwork(thumbnail, Modifier.fillMaxSize(), px = ROW_ART_PX) }
-            }
         }
     }
 }

@@ -446,7 +446,10 @@ internal fun TransportRow(
             size = skipSize,
             touchSize = PLAYER_SKIP_TOUCH_SIZE,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
-            onClick = onPrevious,
+            onClick = {
+                PlayerExtras.skipDirection = -1
+                onPrevious()
+            },
             enabled = previousEnabled,
             haptic = Haptic.SkipPrevious,
             skipMotion = previousMotion,
@@ -479,7 +482,10 @@ internal fun TransportRow(
             size = skipSize,
             touchSize = PLAYER_SKIP_TOUCH_SIZE,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
-            onClick = onNext,
+            onClick = {
+                PlayerExtras.skipDirection = 1
+                onNext()
+            },
             enabled = nextEnabled,
             haptic = Haptic.SkipNext,
             skipMotion = nextMotion,

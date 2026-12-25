@@ -1791,6 +1791,52 @@ fun NowPlayingScreen(
         }
 
         Box(modifier = modifier.fillMaxSize().then(dockHost)) {
+            val landscapeCredits: @Composable (Boolean) -> Unit = { compact ->
+                            LandscapeCredits(
+                                song = song,
+                                signedIn = signedIn,
+                                likeStatus = likeStatus,
+                                showRevertCue = showRevertCue,
+                                onToggleLike = onToggleLike,
+                                onOpenMenu = onOpenMenu,
+                                onOpenAlbum = onOpenAlbum,
+                                onOpenArtist = onOpenArtist,
+                            )
+                        }
+            val landscapeScrubber: @Composable (Boolean) -> Unit = { compact ->
+                            PlayerScrubber(
+                                shown = shown,
+                                durationMs = durationMs,
+                                loading = versionAligning || audioVersionSwitching,
+                                mixing = mixing && !scrub.scrubbing,
+                                transitionWindow = transitionWindow
+                                    ?.takeIf { !scrub.scrubbing && it.end > it.start }
+                                    ?.let { it.start..it.end },
+                                onScrub = onScrub,
+                                onScrubFinished = onScrubFinished,
+                            ) {
+                                PlaybackQualityLabel(
+                                    song = song,
+                                    isLoading = isLoading,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 8.dp),
+                                )
+                            }
+                        }
+            val landscapeTransport: @Composable (Boolean) -> Unit = { compact ->
+                            TransportRow(
+                                isPlaying = isPlaying,
+                                isLoading = isLoading || audioVersionSwitching,
+                                previousEnabled = !controlsLocked &&
+                                    (hasPrevious || pastRestartPoint),
+                                nextEnabled = !controlsLocked && hasNext,
+                                onPrevious = onPrevious,
+                                onPlayPause = onPlayPause,
+                                onNext = onNext,
+                                compact = compact,
+                            )
+                        }
             LandscapePlayerLayout(
                 pane = when {
                     lyricsOpen -> PlayerPane.Lyrics
@@ -1883,23 +1929,23 @@ fun NowPlayingScreen(
                     }
                 },
                 actions = playerActions,
+                dockedControls = { compact ->
+                    Column(Modifier.fillMaxWidth()) {
+                        landscapeCredits(compact)
+                        // A short window keeps the sleeve instead of the seek bar.
+                        if (!compact) {
+                            Spacer(Modifier.height(10.dp))
+                            landscapeScrubber(compact)
+                        }
+                        landscapeTransport(compact)
+                    }
+                },
                 mainPane = { compact ->
                     LandscapeMainPane(
                         compact = compact,
                         caption = if (hideSongStatus) null else playbackOriginText(song, playedBy),
                         onOpenCaption = openPlaybackOrigin,
-                        credits = {
-                            LandscapeCredits(
-                                song = song,
-                                signedIn = signedIn,
-                                likeStatus = likeStatus,
-                                showRevertCue = showRevertCue,
-                                onToggleLike = onToggleLike,
-                                onOpenMenu = onOpenMenu,
-                                onOpenAlbum = onOpenAlbum,
-                                onOpenArtist = onOpenArtist,
-                            )
-                        },
+                        credits = { landscapeCredits(compact) },
                         lyricStrip = if (syncedLyricsEnabled) {
                             {
                                 CurrentLyricStrip(
@@ -1916,40 +1962,8 @@ fun NowPlayingScreen(
                         } else {
                             null
                         },
-                        scrubber = {
-                            PlayerScrubber(
-                                shown = shown,
-                                durationMs = durationMs,
-                                loading = versionAligning || audioVersionSwitching,
-                                mixing = mixing && !scrub.scrubbing,
-                                transitionWindow = transitionWindow
-                                    ?.takeIf { !scrub.scrubbing && it.end > it.start }
-                                    ?.let { it.start..it.end },
-                                onScrub = onScrub,
-                                onScrubFinished = onScrubFinished,
-                            ) {
-                                PlaybackQualityLabel(
-                                    song = song,
-                                    isLoading = isLoading,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(horizontal = 8.dp),
-                                )
-                            }
-                        },
-                        transport = {
-                            TransportRow(
-                                isPlaying = isPlaying,
-                                isLoading = isLoading || audioVersionSwitching,
-                                previousEnabled = !controlsLocked &&
-                                    (hasPrevious || pastRestartPoint),
-                                nextEnabled = !controlsLocked && hasNext,
-                                onPrevious = onPrevious,
-                                onPlayPause = onPlayPause,
-                                onNext = onNext,
-                                compact = compact,
-                            )
-                        },
+                        scrubber = { landscapeScrubber(compact) },
+                        transport = { landscapeTransport(compact) },
                         volume = if (hideVolumeBar) {
                             null
                         } else {

@@ -1,5 +1,16 @@
 package com.music.muses.desktop
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.animation.core.AnimationVector1D
+import com.music.muses.ui.player.PlayerExtras
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -70,7 +81,26 @@ internal fun DesktopPlayerSheet(
             if (!visible) offset.snapTo(heightPx) else if (offset.value > heightPx) offset.snapTo(heightPx)
         }
 
+        val reveal = remember { Animatable(0f) }
         LaunchedEffect(visible) {
+            // Grow out of the pill when there is one to grow from; otherwise slide, as before.
+            val morph = PlayerExtras.pillArt != null && !MusesMotion.reduceNow() &&
+                (if (visible) offset.value >= currentHeightPx || reveal.value > 0f else offset.value == 0f)
+            if (morph) {
+                offset.snapTo(0f)
+                val step: Animatable<Float, AnimationVector1D>.() -> Unit = { PlayerExtras.openProgress = value }
+                if (visible) {
+                    PlayerExtras.openProgress = reveal.value
+                    reveal.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 170f), block = step)
+                } else {
+                    reveal.animateTo(0f, tween(420, easing = FastOutSlowInEasing), block = step)
+                    mounted = false
+                }
+                PlayerExtras.openProgress = 1f
+                return@LaunchedEffect
+            }
+            PlayerExtras.openProgress = 1f
+            reveal.snapTo(if (visible) 1f else 0f)
             if (visible) {
                 if (DesktopFluiditySettings.enabled.value) {
                     offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 260f))
@@ -89,7 +119,16 @@ internal fun DesktopPlayerSheet(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { translationY = offset.value }
+                .graphicsLayer {
+                    translationY = offset.value
+                    val p = PlayerExtras.openProgress.coerceIn(0f, 1f)
+                    val art = PlayerExtras.pillArt
+                    if (p < 1f && art != null) {
+                        clip = true
+                        shape = PillBloom(art, p)
+                        alpha = (p * 6f).coerceAtMost(1f)
+                    }
+                }
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Vertical,
@@ -117,6 +156,19 @@ internal fun DesktopPlayerSheet(
                     ),
             )
         }
+    }
+}
+
+/** A capsule the size of the mini player that opens out into the whole window. */
+private class PillBloom(private val art: Rect, private val p: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val pad = art.height * 0.125f
+        val side = art.height * 0.27f
+        // The pill is centred, so its cover's left edge gives its width.
+        val left = (art.left - side).coerceIn(0f, size.width / 2f)
+        val top = art.top - pad
+        val rect = lerp(Rect(left, top, size.width - left, art.bottom + pad), Rect(0f, 0f, size.width, size.height), p)
+        return Outline.Rounded(RoundRect(rect, CornerRadius((art.height / 2f + pad) * (1f - p))))
     }
 }
 

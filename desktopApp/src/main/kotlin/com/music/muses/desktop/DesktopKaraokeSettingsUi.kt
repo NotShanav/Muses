@@ -27,6 +27,13 @@ internal fun DesktopKaraokeSettingsRows(
         "Turns the lead vocal down on any song. AutoMix and crossfade pause while it is on.",
         enabled,
     ) { DesktopKaraokeSettings.setEnabled(it) }
+    if (enabled && !DesktopAnalysisRuntime.available) {
+        Text(
+            "Karaoke can't run: the audio analysis library did not load in this build.",
+            color = DesktopSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     if (enabled && rowVisible("Vocal level", "Karaoke")) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

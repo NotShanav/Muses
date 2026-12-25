@@ -1,5 +1,10 @@
 package com.music.muses.desktop
 
+import com.music.muses.ui.player.PlayerExtras
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -343,17 +348,38 @@ private fun DesktopMenuSurface(onDismiss: () -> Unit, content: @Composable () ->
     // The right-clicked row stays lit and enlarged until its menu goes away.
     DisposableEffect(Unit) { onDispose { LiquidRowSelection.clear() } }
     val liquid = LiquidRowSelection.enabled
+    // Set only when the full-screen player's "…" opened this menu.
+    val anchor = remember { PlayerExtras.menuAnchor }
+    DisposableEffect(Unit) { onDispose { PlayerExtras.menuAnchor = null } }
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, MusesMotion.expand()) }
     Popup(
-        popupPositionProvider = remember { DesktopMenuPosition() },
+        popupPositionProvider = remember { DesktopMenuPosition(anchor) },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        val shape = RoundedCornerShape(12.dp)
+        val shape = RoundedCornerShape(if (anchor != null) 18.dp else 12.dp)
         Column(
             Modifier
                 .widthIn(min = 232.dp, max = 300.dp)
+                .graphicsLayer {
+                    val p = appear.value
+                    alpha = p.coerceIn(0f, 1f)
+                    scaleX = 0.86f + 0.14f * p
+                    scaleY = 0.86f + 0.14f * p
+                    transformOrigin = TransformOrigin(if (anchor != null) 1f else 0f, 0f)
+                }
                 .clip(shape)
-                .then(if (liquid) Modifier.liquidMenuGlass(shape) else Modifier.desktopCard(shape))
+                .then(
+                    when {
+                        // Neutral, like the player's own translucent discs, not the app's blue glass.
+                        anchor != null -> Modifier
+                            .background(Color(0xFF1C181C).copy(alpha = 0.94f), shape)
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+                        liquid -> Modifier.liquidMenuGlass(shape)
+                        else -> Modifier.desktopCard(shape)
+                    },
+                )
                 .padding(vertical = 6.dp)
                 // A menu with every optional row on it is taller than a small window; capped and
                 // scrolled rather than run off the screen.
@@ -380,7 +406,7 @@ private fun Modifier.liquidMenuGlass(shape: androidx.compose.ui.graphics.Shape):
     .liquidHighlight(shape) { 0.5f }
 
 /** Where a menu hangs relative to the button that opened it. */
-private class DesktopMenuPosition : PopupPositionProvider {
+private class DesktopMenuPosition(private val playerButton: IntRect? = null) : PopupPositionProvider {
 
     private var above: Boolean? = null
 
@@ -391,6 +417,15 @@ private class DesktopMenuPosition : PopupPositionProvider {
         popupContentSize: IntSize,
     ): IntOffset {
         val margin = MENU_MARGIN
+        if (playerButton != null) {
+            // Right edges aligned, under the button; lifted only as far as the window needs.
+            val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+            val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+            return IntOffset(
+                (playerButton.right - popupContentSize.width).coerceIn(margin, maxX),
+                (playerButton.bottom + margin).coerceAtMost(maxY),
+            )
+        }
         val below = anchorBounds.bottom + margin
         val above = anchorBounds.top - popupContentSize.height - margin
         val fitsBelow = below + popupContentSize.height + margin <= windowSize.height

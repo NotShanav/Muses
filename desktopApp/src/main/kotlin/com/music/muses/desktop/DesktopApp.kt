@@ -1709,6 +1709,10 @@ fun MusesDesktopApp() {
     // party shares is the plain one. The settings themselves are left alone and come back after.
     val inParty = partyState.inParty
     val karaokeOn by DesktopKaraokeSettings.enabled.collectAsState() // BC4 hook: AutoMix and crossfade pause under Karaoke.
+    LaunchedEffect(karaokeOn) {
+        com.music.muses.ui.player.PlayerExtras.karaokeOn = karaokeOn
+        com.music.muses.ui.player.PlayerExtras.onToggleKaraoke = { DesktopKaraokeSettings.setEnabled(!DesktopKaraokeSettings.enabled.value) }
+    }
     LaunchedEffect(automix, crossfadeSeconds, inParty, karaokeOn, audioQuality, selectedSong?.videoId, queue, liveQueue.index, shuffle, repeatMode) {
         playbackEngine.setAutomixEnabled(automix && !inParty && !karaokeOn)
         playbackEngine.setCrossfadeSeconds(if (inParty || karaokeOn) 0 else crossfadeSeconds)
@@ -4994,7 +4998,7 @@ internal fun DesktopSpringButton(
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.92f
-            hovered -> 1.03f
+            hovered -> 1.12f
             else -> 1f
         },
         animationSpec = MusesMotion.press(reduceMotion),
@@ -5359,13 +5363,11 @@ internal fun DesktopFloatingMiniPlayer(
                         Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", color = DesktopSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
-                "previous" -> if (!(pillNarrow && pillTouch)) DesktopSpringButton(onClick = onPrevious, enabled = previousEnabled, size = 34.dp) {
-                    Icon(Icons.Rounded.FastRewind, "Previous", tint = if (previousEnabled) Color.White else DesktopSecondary.copy(alpha = 0.4f), modifier = Modifier.size(19.dp))
-                }
+                "previous" -> if (!(pillNarrow && pillTouch)) PillSkipButton(previous = true, onClick = onPrevious, tint = if (previousEnabled) Color.White else DesktopSecondary.copy(alpha = 0.4f), enabled = previousEnabled)
                 "play" -> DesktopSpringButton(onClick = onPlayPause, size = 38.dp) {
-                    Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(24.dp))
+                    PillPlayPauseIcon(isPlaying, 24.dp)
                 }
-                "next" -> DesktopSpringButton(onClick = onNext, size = 34.dp) { Icon(Icons.Rounded.FastForward, DesktopStrings["widget_next", "Next"], tint = Color.White, modifier = Modifier.size(19.dp)) }
+                "next" -> PillSkipButton(previous = false, onClick = onNext, tint = Color.White)
                 "shuffle" -> if (custom.miniPlayerShowShuffle && !pillNarrow) DesktopSpringButton(onClick = { onShuffleChange(!shuffle) }, size = 34.dp) {
                     Icon(MusesIcons.Shuffle, "Shuffle", tint = if (shuffle) Color.White else Color.White.copy(alpha = 0.45f), modifier = Modifier.size(17.dp))
                 }
@@ -5393,7 +5395,7 @@ internal fun DesktopFloatingMiniPlayer(
         }
         // Artwork transition: title/artist/progress and the controls fade in with the reveal; the artwork has its own.
         val drawPillElement: @Composable (String) -> Unit = { id ->
-            if (id == "artwork") drawPillElementRaw(id) else PillRevealFade { drawPillElementRaw(id) }
+            if (id == "artwork" || id == "previous" || id == "play" || id == "next") drawPillElementRaw(id) else PillRevealFade { drawPillElementRaw(id) }
         }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -5428,15 +5430,11 @@ private fun DesktopPillArtwork(
         artworkModifier.size(size).artTransitionTarget().clip(shape).graphicsLayer { rotationZ = rotationDegrees },
     ) {
         val art = song.videoId to song.thumbnailUrl
-        if (instantTrackChange || artRevealing) {
-            DesktopArtwork(art.second, Modifier.fillMaxSize(), px = ROW_ART_PX)
-        } else {
-            Crossfade(
-                targetState = art,
-                animationSpec = tween(durationMillis = durationMs.coerceIn(100, 800)),
+        Crossfade(
+            targetState = art,
+            animationSpec = tween(durationMillis = if (instantTrackChange || artRevealing) 0 else durationMs.coerceIn(100, 800)),
                 label = "pillArtworkTrackChange",
             ) { (_, thumbnail) -> DesktopArtwork(thumbnail, Modifier.fillMaxSize(), px = ROW_ART_PX) }
-        }
     }
 }
 
@@ -7755,7 +7753,7 @@ internal fun DesktopAdvancedCustomizationSettings(onOpenHomeSections: () -> Unit
             }
         }
         Text("Presets", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().desktopHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Default", "Minimal", "High contrast", "Glass", "AMOLED dark", "Compact").forEach { name ->
                 FilterChip(
                     colors = desktopChipColors(), selected = config.activePresetId == name.lowercase().replace(' ', '-'), onClick = { applyPreset(name) },
@@ -8017,7 +8015,7 @@ internal fun DesktopAdvancedCustomizationSettings(onOpenHomeSections: () -> Unit
             }
         }
         if (matches("desktop.window_material") && DesktopWindowBackdrop.available) SettingsGroup("Window material") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.desktopHorizontalScroll()) {
                 DesktopBackdrop.entries.forEach { option ->
                     FilterChip(colors = desktopChipColors(), selected = windowMaterial == option,
                         onClick = { DesktopWindowBackdrop.set(option) }, label = { Text(option.label) })

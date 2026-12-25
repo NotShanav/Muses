@@ -52,7 +52,7 @@ internal object ArtTransitionPhysics {
 
     /** The reveal (the real thumbnail fading in under the particles) starts no earlier than this. */
     const val REVEAL_START_MS = 1100f
-    const val REVEAL_MS = 200f
+    const val REVEAL_MS = 320f
 
     /** Share of particles that become backdrop ("background") particles. */
     const val BG_FRACTION = 0.35f

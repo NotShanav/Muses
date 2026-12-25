@@ -1,5 +1,20 @@
 package com.music.muses.ui.player
 
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import com.music.muses.sharedui.resources.*
 
 import androidx.compose.animation.Crossfade
@@ -146,7 +161,10 @@ internal fun LandscapePlayerLayout(
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    /** Credits and transport again, under the sleeve, while lyrics or the queue have the right column. */
+    dockedControls: @Composable (compact: Boolean) -> Unit = {},
 ) {
+    val reduce by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     Box(modifier = modifier.fillMaxSize()) {
         background(Modifier.fillMaxSize())
 
@@ -186,7 +204,46 @@ internal fun LandscapePlayerLayout(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        artwork(Modifier.size(minOf(maxWidth, maxHeight)))
+                        var home by remember { mutableStateOf<Offset?>(null) }
+                        var homeWidth by remember { mutableStateOf(0) }
+                        Box(
+                            Modifier
+                                .onGloballyPositioned {
+                                    home = it.positionInWindow()
+                                    homeWidth = it.size.width
+                                }
+                                // The cover itself flies between the pill's thumbnail and its place here.
+                                .graphicsLayer {
+                                    val p = PlayerExtras.openProgress
+                                    val from = PlayerExtras.pillArt
+                                    val to = home
+                                    if (p != 1f && from != null && to != null && homeWidth > 0) {
+                                        val s = from.width / homeWidth
+                                        scaleX = s + (1f - s) * p
+                                        scaleY = scaleX
+                                        translationX = (from.left - to.x) * (1f - p)
+                                        translationY = (from.top - to.y) * (1f - p)
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                    }
+                                },
+                        ) {
+                            artwork(Modifier.size(minOf(this@BoxWithConstraints.maxWidth, this@BoxWithConstraints.maxHeight)))
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = pane != PlayerPane.Main,
+                        enter = if (reduce) fadeIn(tween(120)) else
+                            expandVertically(spring(0.85f, 220f), expandFrom = Alignment.Top) +
+                                slideInVertically(spring(0.85f, 220f)) { it / 2 } +
+                                fadeIn(tween(260, delayMillis = 90)),
+                        exit = if (reduce) fadeOut(tween(120)) else
+                            shrinkVertically(spring(0.9f, 300f), shrinkTowards = Alignment.Top) +
+                                slideOutVertically(tween(220)) { it / 2 } +
+                                fadeOut(tween(150)),
+                    ) {
+                        Box(Modifier.widthIn(max = 500.dp).padding(top = if (compact) 8.dp else 16.dp)) {
+                            dockedControls(compact)
+                        }
                     }
                     Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
                     actions()
@@ -194,13 +251,17 @@ internal fun LandscapePlayerLayout(
 
                 AnimatedContent(
                     targetState = pane,
+                    // Panels rise from below as the sleeve lifts; the controls
+                    // come back up the same way when they close.
                     transitionSpec = {
-                        fadeIn(
-                            tween(
-                                LANDSCAPE_PANE_FADE_IN_MS,
-                                delayMillis = LANDSCAPE_PANE_FADE_IN_DELAY_MS,
-                            ),
-                        ) togetherWith fadeOut(tween(LANDSCAPE_PANE_FADE_OUT_MS))
+                        if (reduce) {
+                            fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                        } else {
+                            (fadeIn(tween(LANDSCAPE_PANE_FADE_IN_MS, delayMillis = LANDSCAPE_PANE_FADE_IN_DELAY_MS)) +
+                                slideInVertically(spring(0.85f, 220f)) { it / 8 }) togetherWith
+                                (fadeOut(tween(LANDSCAPE_PANE_FADE_OUT_MS)) +
+                                    slideOutVertically(tween(220)) { it / 14 })
+                        }
                     },
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -290,10 +351,12 @@ internal fun LandscapeArtwork(
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val casts = artLoaded || canvasRendered
+    val reduceSleeve by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .trackChange(artRequest.data, reduceSleeve)
                 // What `.shadow` and then `.clip` laid down, asked for in the
                 // layers' own blocks so a docking player can move them
                 // without recomposing the sleeve.
@@ -422,7 +485,7 @@ internal fun LandscapeCredits(
         Crossfade(
             targetState = song.title to song.artist,
             animationSpec = tween(durationMillis = 300),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).trackChange(song.videoId, PlayerSettings.reduceAnimation.collectAsStateWithLifecycle().value),
             label = "landscapeCredits",
         ) {
             Column {
@@ -455,6 +518,10 @@ internal fun LandscapeCredits(
             }
         }
         Spacer(Modifier.width(10.dp))
+        if (PlayerExtras.onToggleKaraoke != null) {
+            KaraokeButton()
+            Spacer(Modifier.width(8.dp))
+        }
         // Same gate as the portrait player's: no account to like against for a
         // guest, and no YouTube identity to rate a local file or a finished
         // download against either.
@@ -471,11 +538,22 @@ internal fun LandscapeCredits(
             )
             Spacer(Modifier.width(8.dp))
         }
-        CircleGlyph(
-            icon = if (showRevertCue) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreHoriz,
-            contentDescription = stringResource(Res.string.more),
-            onClick = onOpenMenu,
-        )
+        var menuBounds by remember { mutableStateOf<IntRect?>(null) }
+        Box(
+            Modifier.onGloballyPositioned {
+                val r = it.boundsInWindow()
+                menuBounds = IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+            },
+        ) {
+            CircleGlyph(
+                icon = if (showRevertCue) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreHoriz,
+                contentDescription = stringResource(Res.string.more),
+                onClick = {
+                    PlayerExtras.menuAnchor = menuBounds
+                    onOpenMenu()
+                },
+            )
+        }
     }
 }
 

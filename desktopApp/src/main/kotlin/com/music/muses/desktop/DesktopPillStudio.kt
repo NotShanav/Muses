@@ -318,7 +318,7 @@ internal fun DesktopPillStudioPage(
                     Text("Preview uses the current track when available.", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
                 }
                 Column(Modifier.weight(1.5f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.035f)).padding(14.dp)) { // STUDIO G4 hook: tabs
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth().desktopHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         PillStudioTab.entries.forEach { option ->
                             FilterChip(selected = tab == option, onClick = { tab = option }, label = { Text(option.label) })
                         }
@@ -407,12 +407,12 @@ internal fun DesktopPillStudioPage(
                             }
                             PillStudioTab.PRESETS -> {
                                 item { Text("Looks", style = MaterialTheme.typography.titleSmall) }
-                                item { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                item { Row(Modifier.desktopHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     DesktopPillPresets.BuiltIn.forEach { name -> TextButton(onClick = { DesktopPillPresets.apply(name, draft)?.let { applied -> edit { applied } } }) { Text(name, maxLines = 1) } }
                                 } }
                                 item { Text("Looks change the material, glass, contrast and motion. Your layout, position and artwork stay.", color = DesktopSecondary, style = MaterialTheme.typography.bodySmall) }
                                 item { Text("Layouts", style = MaterialTheme.typography.titleSmall) }
-                                item { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                item { Row(Modifier.desktopHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     listOf("Classic", "Compact", "Vinyl", "Big Art", "Controls Only").forEach { name -> TextButton(onClick = { applyPreset(name) }) { Text(name, maxLines = 1) } }
                                 } }
                                 item { Text("Your presets", style = MaterialTheme.typography.titleSmall) }

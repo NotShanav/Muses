@@ -800,3 +800,12 @@ Auto does not pick either style. Backdrop unchanged.
 Real Windows check (fonts for non-Latin scripts, frame cost, animation smoothness).
 ### Exact next step
 Build the desktop app on Windows, then pick each new style from the tray and try left, right, pause, seek and Reduce animations.
+
+## PLAYER MOTION + KARAOKE BUTTON (not compiled)
+- PlayerExtras.kt: karaoke button hook, menu anchor, skip direction, Modifier.trackChange.
+- LandscapePlayer.kt: panes slide; with lyrics/queue up, credits, seek and transport dock under the sleeve.
+- NowPlayingScreen.kt: those three are shared lambdas now.
+- DesktopSongMenuUi.kt: player "…" menu hangs under the button, pops in, neutral styling.
+- Not done: menu close animation, portrait layout.
+- Pill to full screen: DesktopPlayerSheet blooms from the pill, cover flies to the sleeve (close reverses it; drag still slides).
+- Pill motion: DesktopPillMotion.kt (skip conveyor, play/pause morph), stronger hover, title slide (liquid). Art transition: controls stay visible, 320 ms reveal, no artwork rebuild (classic pill).

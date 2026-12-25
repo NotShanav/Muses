@@ -139,7 +139,7 @@ internal fun DesktopGlassLabPage(artworkUrl: String?, onDismiss: () -> Unit) {
                 LabCaptureStatus(labState)
                 Spacer(Modifier.height(12.dp))
 
-                Box(Modifier.horizontalScroll(rememberScrollState())) {
+                Box(Modifier.desktopHorizontalScroll()) {
                     CompositionLocalProvider(LocalDesktopGlass provides labState) {
                         Box(Modifier.width(LabWidth).height(LabHeight).clip(RoundedCornerShape(16.dp))) {
                             GlassLabPattern(labState, artworkUrl, Modifier.fillMaxSize().glassSource(labState, GlassSlot.PAGE))
