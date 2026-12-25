@@ -1,5 +1,6 @@
 package com.music.muses.desktop
 
+import androidx.compose.ui.graphics.asSkiaBitmap
 import com.music.muses.data.model.artworkAt
 
 import androidx.compose.foundation.background
@@ -60,7 +61,7 @@ internal object DesktopArtworkCache {
         images.get(url)?.let { return it }
         // A downloaded song's cover is on disk, at whatever size was asked for.
         runCatching {
-            DesktopDownloadLibrary.shared.coverFor(url)?.let { java.nio.file.Files.readAllBytes(it).decodeToImageBitmap() }
+            DesktopDownloadLibrary.shared.coverFor(url)?.let { java.nio.file.Files.readAllBytes(it).decodeToImageBitmap().frozen() }
         }.getOrNull()?.let {
             images.put(url, it)
             return it
@@ -69,7 +70,7 @@ internal object DesktopArtworkCache {
             URI(url).toURL().openConnection().apply {
                 connectTimeout = 10_000
                 readTimeout = 10_000
-            }.getInputStream().use { stream -> stream.readBytes().decodeToImageBitmap() }
+            }.getInputStream().use { stream -> stream.readBytes().decodeToImageBitmap().frozen() }
         }.getOrNull()?.also { images.put(url, it) }
     }
 }
@@ -92,7 +93,7 @@ fun DesktopArtwork(
         .onGloballyPositioned { myCoords[0] = it; DesktopArtTransition.reportSource(reportKey, it) }
         // The clicked artwork dissolves into the particles: it fades out while they leave it.
         .graphicsLayer { alpha = if (DesktopArtTransition.isSource(myCoords[0])) 1f - sourceFade.value else 1f }
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = sized) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = DesktopArtworkCache.cached(sized), key1 = sized) {
         val loaded = withContext(Dispatchers.IO) {
             DesktopArtworkCache.load(sized)
         }
@@ -111,3 +112,6 @@ fun DesktopArtwork(
         )
     }
 }
+
+/** Marks freshly decoded pixels as final, so drawing them does not copy them again. */
+private fun ImageBitmap.frozen(): ImageBitmap = also { it.asSkiaBitmap().setImmutable() }

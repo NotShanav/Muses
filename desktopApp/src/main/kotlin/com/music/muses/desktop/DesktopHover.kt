@@ -1,5 +1,11 @@
 package com.music.muses.desktop
 
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.hoverable
@@ -35,19 +41,34 @@ internal fun Modifier.desktopHoverLift(
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    var pressed by remember { mutableStateOf(false) }
+    val still by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     val lift by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
-        animationSpec = tween(HOVER_MS),
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f),
         label = "hoverLift",
+    )
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        label = "pressIn",
     )
     this
         .hoverable(interaction)
+        .pointerInput(Unit) {
+            // Watches only, on the first pass, so the click underneath is untouched.
+            awaitPointerEventScope {
+                while (true) pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+            }
+        }
         .graphicsLayer {
-            val grown = 1f + (scale - 1f) * lift
+            if (still) return@graphicsLayer
+            val grown = 1f + (scale - 1f) * lift - 0.045f * press
             scaleX = grown
             scaleY = grown
+            translationY = -4.dp.toPx() * lift * (1f - press)
         }
-        .shadow(elevation * lift, shape)
+        .shadow((elevation * lift).coerceAtLeast(0.dp), shape)
 }
 
 /** Barely more than a nudge — enough to acknowledge the pointer, not enough to jostle the shelf. */
@@ -55,8 +76,6 @@ private const val HOVER_SCALE = 1.035f
 
 private val HOVER_ELEVATION = 18.dp
 
-/** Quick enough to feel like a response rather than an animation. */
-private const val HOVER_MS = 140
 
 
 /**
@@ -70,13 +89,34 @@ private const val HOVER_MS = 140
 internal fun Modifier.desktopHoverWash(): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    var pressed by remember { mutableStateOf(false) }
+    val still by DesktopAppearanceSettings.reduceAnimation.collectAsState()
     val wash by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
         animationSpec = tween(WASH_MS),
         label = "hoverWash",
     )
+    val pop by animateFloatAsState(
+        targetValue = when {
+            still -> 1f
+            pressed -> 0.86f
+            hovered -> 1.1f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 600f),
+        label = "buttonPop",
+    )
     this
         .hoverable(interaction)
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+            }
+        }
+        .graphicsLayer {
+            scaleX = pop
+            scaleY = pop
+        }
         .drawBehind {
             if (wash <= 0.01f) return@drawBehind
             drawCircle(

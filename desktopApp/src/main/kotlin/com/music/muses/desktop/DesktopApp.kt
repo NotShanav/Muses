@@ -1770,7 +1770,8 @@ fun MusesDesktopApp() {
         trackKey = selectedSong?.videoId,
         userVolume = { volume * if (voiceDucked) 0.22f else 1f },
     )
-    val playback by playbackEngine.state.collectAsState()
+    val playback by remember(playbackEngine) { playbackEngine.state.atUiRate() }
+        .collectAsState(playbackEngine.state.value)
     SideEffect { DesktopArtTransition.playerOpenFlag.value = overlays.nowPlaying }
     // Artwork transition: audio finished loading (isLoading true -> false). Never gates playback.
     var artWasLoading by remember { mutableStateOf(false) }
@@ -1802,6 +1803,11 @@ fun MusesDesktopApp() {
     // The provider picked for this track in the player's lyrics drawer, if any.
     var lyricsOnly by remember(selectedSong?.videoId) { mutableStateOf<String?>(null) }
     var lyricsLoading by remember { mutableStateOf(false) }
+    DesktopPreloadNext(
+        next = liveQueue.upcoming.take(2),
+        ready = playback.isPlaying && !playback.isLoading && !playback.awaitingAudio && !lyricsLoading,
+        quality = audioQuality.name,
+    )
     var lyricsError by remember { mutableStateOf<String?>(null) }
     var canvas by remember { mutableStateOf<DesktopCanvasArtwork?>(null) }
 
@@ -2539,6 +2545,7 @@ fun MusesDesktopApp() {
                     lastTray = trayKey
                     val title = picked?.let { "${it.title} — ${it.artist}" }
                     tray.update(title = title, isPlaying = engine.isPlaying)
+                    DesktopTrayPopup.artUrl = picked?.thumbnailUrl
                     DesktopTrayMenu.publish(title = title, playing = engine.isPlaying)
                 }
             }

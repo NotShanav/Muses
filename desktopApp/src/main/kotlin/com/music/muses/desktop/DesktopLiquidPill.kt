@@ -1,5 +1,9 @@
 package com.music.muses.desktop
 
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.PI
 import com.music.muses.ui.player.trackChange
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -336,15 +340,18 @@ internal fun DesktopLiquidPill(
     )
     // Gentle breathing of the rim while playing; nothing at all when motion is reduced.
     val breathing = isPlaying && !reduceMotion && pill.breathing
-    val breath: State<Float> = if (breathing) {
-        rememberInfiniteTransition(label = "liquidPillBreath").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(durationMillis = 2800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "liquidPillBreathValue",
-        )
-    } else {
-        remember { mutableStateOf(0f) }
+    // Stepped at 20 fps: an infinite transition would redraw the window on every screen frame.
+    val breath: State<Float> = produceState(0f, breathing) {
+        if (!breathing) {
+            value = 0f
+            return@produceState
+        }
+        while (true) {
+            delay(50)
+            if (!DesktopInputActivity.busy()) {
+                value = (0.5 - 0.5 * cos(System.nanoTime() / 1e9 * PI / 2.8)).toFloat()
+            }
+        }
     }
 
     // Album colour: the same palette the Fluidity backdrop uses, eased between tracks.

@@ -83,6 +83,13 @@ object DesktopLyricsClient {
 
         val cacheKey = "${song.videoId}|$durationMs|${only.orEmpty()}"
         cache[cacheKey]?.takeIf { System.currentTimeMillis() - it.createdAt < CACHE_TTL_MS }?.let { return it.result }
+        // A preload used the listed length, which can differ a little from the decoded one.
+        cache.entries.firstOrNull { (key, hit) ->
+            val parts = key.split("|")
+            parts.size == 3 && parts[0] == song.videoId && parts[2] == only.orEmpty() &&
+                kotlin.math.abs((parts[1].toLongOrNull() ?: 0L) - durationMs) <= 3_000L &&
+                hit.result.isSuccess && System.currentTimeMillis() - hit.createdAt < CACHE_TTL_MS
+        }?.let { return it.value.result }
 
         // A downloaded or local file carries its own words; asking servers for a string already
         // on disk is a round trip, and it is why a download showed nothing offline.

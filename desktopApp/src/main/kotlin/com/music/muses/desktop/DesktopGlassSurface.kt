@@ -1,5 +1,6 @@
 package com.music.muses.desktop
 
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -134,15 +135,12 @@ internal fun rememberDesktopGlassState(): DesktopGlassState {
     val running = windowVisible && !reduceAnimation && state.consumers > 0
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        var last = withFrameNanos { it }
+        var last = System.nanoTime()
         while (true) {
-            withFrameNanos { now ->
-                val dt = (now - last) / 1_000_000_000f
-                if (dt >= GLASS_FRAME_STEP_SECONDS) {
-                    state.time += dt.coerceAtMost(0.25f)
-                    last = now
-                }
-            }
+            delay((GLASS_FRAME_STEP_SECONDS * 1000).toLong())
+            val now = System.nanoTime()
+            if (!DesktopInputActivity.busy()) state.time += ((now - last) / 1_000_000_000f).coerceAtMost(0.25f)
+            last = now
         }
     }
     return state

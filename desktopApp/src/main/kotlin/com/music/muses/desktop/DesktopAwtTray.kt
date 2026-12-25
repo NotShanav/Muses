@@ -34,7 +34,12 @@ internal object DesktopAwtTray {
                 if (icon != null) return@invokeLater
                 val tray = runCatching { SystemTray.getSystemTray() }.getOrNull() ?: return@invokeLater
                 val art = image ?: blank(tray.trayIconSize.width.coerceAtLeast(16))
-                val created = TrayIcon(art, tooltip, DesktopTrayMenu.awtPopup()).apply {
+                val created = TrayIcon(art, tooltip).apply {
+                    addMouseListener(object : java.awt.event.MouseAdapter() {
+                        override fun mouseReleased(e: java.awt.event.MouseEvent) {
+                            if (e.button == java.awt.event.MouseEvent.BUTTON3) EventQueue.invokeLater { DesktopTrayPopup.show() }
+                        }
+                    })
                     isImageAutoSize = true
                     // Windows opens the menu on right-click itself; the left click is the shortcut
                     // back to the window, which is what every media player there does.
@@ -51,6 +56,7 @@ internal object DesktopAwtTray {
         EventQueue.invokeLater {
             synchronized(lock) {
                 val current = icon ?: return@invokeLater
+                DesktopTrayPopup.hide()
                 runCatching { SystemTray.getSystemTray().remove(current) }
                 icon = null
             }
@@ -68,7 +74,6 @@ internal object DesktopAwtTray {
                 tooltip = text
                 val current = icon ?: return@invokeLater
                 current.toolTip = text
-                current.popupMenu = DesktopTrayMenu.awtPopup()
             }
         }
     }
@@ -76,7 +81,7 @@ internal object DesktopAwtTray {
     // DESKLYRICS DL1 hook: the menu otherwise rebuilds only when playback changes.
     fun refreshMenu() {
         EventQueue.invokeLater {
-            synchronized(lock) { icon?.popupMenu = DesktopTrayMenu.awtPopup() }
+            // The popup reads the menu live; there is nothing to rebuild.
         }
     }
 

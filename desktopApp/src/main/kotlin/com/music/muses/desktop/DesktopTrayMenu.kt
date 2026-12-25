@@ -177,6 +177,12 @@ internal object DesktopTrayMenu {
         onLayoutChanged(next)
     }
 
+    val TRANSPORT_IDS = listOf(ID_PREVIOUS, ID_PLAY_PAUSE, ID_NEXT)
+
+    fun items(): List<Entry> = entries()
+
+    fun playing(): Boolean = synchronized(lock) { isPlaying }
+
     fun revision(): Int = synchronized(lock) { revision }
 
     /** The menu as it stands. */
@@ -290,7 +296,7 @@ internal object DesktopTrayMenu {
         EventQueue.invokeLater(action)
     }
 
-    private data class Entry(
+    internal data class Entry(
         val id: Int,
         val label: String = "",
         val separator: Boolean = false,

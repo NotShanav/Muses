@@ -1,5 +1,6 @@
 package com.music.muses.desktop
 
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -339,15 +340,12 @@ internal fun DesktopFluidBackdrop(
     var time by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        var last = withFrameNanos { it }
+        var last = System.nanoTime()
         while (true) {
-            withFrameNanos { now ->
-                val dt = (now - last) / 1_000_000_000f
-                if (dt >= FRAME_STEP_SECONDS) {
-                    time += dt.coerceAtMost(0.25f)
-                    last = now
-                }
-            }
+            delay((FRAME_STEP_SECONDS * 1000).toLong())
+            val now = System.nanoTime()
+            if (!DesktopInputActivity.busy()) time += ((now - last) / 1_000_000_000f).coerceAtMost(0.25f)
+            last = now
         }
     }
 
@@ -586,13 +584,16 @@ internal fun Modifier.fluidPageLift(key: Any?): Modifier = composed {
             progress.snapTo(1f)
         } else {
             progress.snapTo(0f)
-            progress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+            progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 260f))
         }
     }
     graphicsLayer {
         val p = progress.value
-        alpha = 0.35f + 0.65f * p
-        translationY = (1f - p) * 18.dp.toPx()
+        alpha = (0.15f + 0.85f * p).coerceIn(0f, 1f)
+        translationY = (1f - p) * 30.dp.toPx()
+        val grown = 0.975f + 0.025f * p
+        scaleX = grown
+        scaleY = grown
     }
 }
 
