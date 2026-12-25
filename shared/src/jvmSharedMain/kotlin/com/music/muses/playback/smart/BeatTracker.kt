@@ -217,7 +217,7 @@ class BeatTracker(
     companion object {
         private const val TAG = "MusesBeatTracker"
         /** The weights this tracker needs, named once for every build that ships them. */
-        const val MODEL_ASSET = "beat_this_int8.onnx"
+        const val MODEL_ASSET = "beat_this_final0_q8.onnx"
         /** The window the model was trained on, and the margin discarded from each chunk's edges. */
         const val CHUNK_FRAMES = 1500
         const val BORDER_FRAMES = 6

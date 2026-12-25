@@ -8,6 +8,9 @@ import com.music.muses.data.settings.TrackAnalysisState
 import com.music.muses.data.settings.TransitionWindow
 import com.music.muses.playback.EqCurve
 import com.music.muses.playback.TransitionFilter
+import com.music.muses.playback.automix.AUTOMIX_BARS
+import com.music.muses.playback.automix.MixPlan
+import com.music.muses.playback.automix.StyleId
 import com.music.muses.playback.smart.CrossfadeMode
 import com.music.muses.playback.smart.TransitionPlan
 import com.music.muses.playback.smart.TransitionStyle
@@ -31,7 +34,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.ceil
 
 /** Playback, decoded here rather than behind JavaFX. */
 /**
@@ -472,6 +474,15 @@ class DesktopPlaybackEngine(
         if (!enabled && crossfadeSeconds == 0) clearUpcoming()
     }
 
+    // BC3 hook: AutoMix's blend length in bars, and whether album neighbours are mixed.
+    fun setAutoMixBars(bars: Int) {
+        autoMix.bars = if (bars in AUTOMIX_BARS) bars else AUTOMIX_BARS.last()
+    }
+
+    fun setMixAlbumTracks(enabled: Boolean) {
+        autoMix.mixAlbumTracks = enabled
+    }
+
     /** Resolves and prepares the next queue item without starting it. */
     fun prepareNext(song: Song?) {
         // Past the midpoint of a blend the player already shows the incoming song, and the app
@@ -484,6 +495,7 @@ class DesktopPlaybackEngine(
                 return
             }
         }
+        karaoke.next = song // BC4 hook
         nextResolveJob?.cancel()
         clearUpcoming()
         if (song == null || transitionSecondsFor(song) == 0) return
@@ -620,6 +632,7 @@ class DesktopPlaybackEngine(
     }
 
     fun release() {
+        karaoke.close() // BC4 hook
         analyzer.release()
         running.set(false)
         resolveJob?.cancel()
@@ -724,6 +737,14 @@ class DesktopPlaybackEngine(
     /** The plan the running fade was started from, for the filter ride. */
     private var activePlan: TransitionPlan? = null
 
+    // BC3 hook: AutoMix's coming plan, and the renderer while its blend runs.
+    private val autoMix = DesktopAutoMixPlanning()
+    private var mixRender: DesktopAutoMixRenderer? = null
+
+    // BC4 hook: Karaoke's mask worker, and its cut on the playing deck.
+    private val karaoke = DesktopKaraoke { audioQuality }
+    private val karaokeCut = DesktopKaraokeCut(karaoke)
+
     private fun pump() {
         while (running.get()) {
             runCatching { step() }.onFailure { failure ->
@@ -738,6 +759,7 @@ class DesktopPlaybackEngine(
         drainCommands()
         val track = current
         if (track == null || paused) {
+            if (paused && mixRender != null) endMixNow() // BC3 hook
             if (paused) sink.pause()
             if (paused && fadeRemaining > 0) publishBlend(playing = false)
             Thread.sleep(20)
@@ -759,12 +781,27 @@ class DesktopPlaybackEngine(
                 publishPosition(track)
                 return
             }
+            // BC4 hook: play out what Karaoke still holds before the track ends.
+            karaokeCut.drain()?.let { held ->
+                val (last, lastCount) = blend(track, held, karaokeCut.outputCount)
+                val (stretched, stretchedCount) = stretch(last, lastCount)
+                play(track, stretched, stretchedCount)
+                publishPosition(track)
+                return
+            }
             finishTrack(track)
             return
         }
         if (count == 0) return
 
-        val (blended, blendedCount) = blend(track, block, count)
+        // BC4 hook: Karaoke cuts the vocal ahead of widening and EQ; off, this is [block] itself.
+        val sung = karaokeCut.process(
+            track, track.song, track.stream, track.decoder.durationUs ?: 0L,
+            block, count, sink.format.channels, sink.format.sampleRate,
+            mayStart = fadeRemaining <= 0,
+        ) { playhead.peek(framesWritten) }
+        if (karaokeCut.outputCount == 0) return
+        val (blended, blendedCount) = blend(track, sung, karaokeCut.outputCount)
         val quiet = silence?.also { it.enabled = skipSilenceEnabled }
         val skippedBefore = quiet?.skippedFrames ?: 0L
         val trimmed = quiet?.process(blended, blendedCount) ?: blended
@@ -798,7 +835,10 @@ class DesktopPlaybackEngine(
 
     /** The beatmatch stretch [track] is actually rendered at — [DesktopTempoBuffer]'s clamp included. */
     private fun deckRate(track: Track): Double =
-        if (track.tempo != null && !track.tempoDrained) track.tempoRate.coerceIn(1.0, 1.1) else 1.0
+        if (track.tempo != null && !track.tempoDrained) track.tempoRate.coerceIn(
+            DesktopTempoBuffer.MIN_SPEED.toDouble(),
+            DesktopTempoBuffer.MAX_SPEED.toDouble(),
+        ) else 1.0
 
     /** Source time each output frame of [track] covers: the listener's speed times the deck's. */
     private fun usPerFrame(track: Track): Double =
@@ -816,6 +856,12 @@ class DesktopPlaybackEngine(
         // Widened first, whether or not a mix is running, then equalised.
         widen(spatial, track, block, count)
         equalise(equalizer, block, count)
+        // BC3 hook: an AutoMix blend has its own renderer.
+        if (incoming != null) {
+            val from = if (mixRender != null) 0 else startMixIfDue(track, incoming, count)
+            val render = mixRender
+            if (render != null) return renderMix(render, incoming, block, from, count)
+        }
         if (fadeRemaining <= 0 || incoming == null) return block to count
 
         if (mixed.size < count) mixed = FloatArray(count)
@@ -884,6 +930,149 @@ class DesktopPlaybackEngine(
         return mixed to count
     }
 
+    // ---- AutoMix (BC3 hook) ----------------------------------------------
+
+    /** Starts the armed blend if it falls inside this block; returns the sample it starts on. */
+    private fun startMixIfDue(track: Track, incoming: Track, count: Int): Int {
+        if (!automixEnabled || fadeRemaining > 0) return 0
+        val armed = autoMix.armed ?: return 0
+        if (!armed.deckOpen || armed.outgoingId != track.song.videoId || armed.incomingId != incoming.song.videoId) {
+            return 0
+        }
+        val channels = sink.format.channels.coerceAtLeast(1)
+        val plan = armed.plan
+        val frames = ((plan.mixOutTrackTime * 1_000_000.0 - playhead.peek(framesWritten)) / usPerFrame(track))
+            .toLong().coerceAtLeast(0L)
+        if (frames >= count / channels) return 0
+        // Clean, whatever an earlier cancelled blend left on this deck.
+        incoming.dropTempo()
+        val cueUs = (plan.mixInTrackTime * 1_000_000).toLong()
+        if (cueUs > 0 && incoming.decoder.seek(cueUs)) incoming.startUs = cueUs
+        incoming.tempoRate = plan.rate
+        val render = DesktopAutoMixRenderer(plan, sink.format.sampleRate, channels)
+        mixRender = render
+        activePlan = null
+        transitionEcho = null
+        fadeTotal = render.totalSamples
+        transitionTotal = render.totalSamples
+        fadeRemaining = render.totalSamples
+        incomingSourceFrames = 0.0
+        DesktopTrackLog.log(
+            "automix into '${incoming.song.title}': ${plan.style.key}, ${"%.1f".format(plan.durationSec)}s" +
+                (plan.bars?.let { ", $it bars" } ?: "") +
+                ", rate ${"%.3f".format(plan.rate)}, cued at ${"%.1f".format(plan.mixInTrackTime)}s" +
+                " (${plan.decision.why})",
+        )
+        return frames.toInt() * channels
+    }
+
+    private fun renderMix(
+        render: DesktopAutoMixRenderer,
+        incoming: Track,
+        block: FloatArray,
+        from: Int,
+        count: Int,
+    ): Pair<FloatArray, Int> {
+        if (mixed.size < count) mixed = FloatArray(count)
+        val begin = render.incomingBegin(from, count)
+        var other: FloatArray? = null
+        var otherCount = 0
+        // Before its start delay the incoming deck is not read at all.
+        if (begin < count) {
+            other = readIncoming(incoming, count - begin)
+            otherCount = incomingReadCount
+            incomingSourceFrames +=
+                otherCount.toDouble() / sink.format.channels.coerceAtLeast(1) * deckRate(incoming)
+            if (other != null) {
+                widen(spatialIncoming, incoming, other, otherCount)
+                equalise(equalizerIncoming, other, otherCount)
+            }
+        }
+        render.render(block, from, count, other, begin, otherCount, mixed)
+        fadeRemaining = render.remaining
+        if (!displaySwitched && render.progress >= DISPLAY_SWITCH_AT && fadeRemaining > 0) switchDisplay(incoming)
+        if (fadeRemaining <= 0) promoteUpcoming() else publishBlend(playing = true)
+        return mixed to count
+    }
+
+    /**
+     * Ends a running AutoMix blend early. Past the midpoint the incoming song is already the one
+     * shown, so it takes over; before it, the blend is dropped and the incoming deck rewound.
+     */
+    private fun endMixNow() {
+        if (mixRender == null) return
+        if (displaySwitched) {
+            promoteUpcoming()
+            return
+        }
+        mixRender = null
+        autoMix.invalidate()
+        fadeRemaining = 0
+        incomingSourceFrames = 0.0
+        upcoming?.let { incoming ->
+            incoming.dropTempo()
+            if (incoming.decoder.seek(0L)) {
+                incoming.startUs = 0L
+            } else {
+                // Cannot be rewound: open it afresh.
+                incoming.decoder.close()
+                upcoming = null
+                resolveUpcoming(incoming.song, nextLocalStream)
+            }
+        }
+        equalizerIncoming.reset()
+        spatialIncoming?.reset()
+        _state.update { it.copy(mixing = false) }
+        endBlend()
+    }
+
+    private fun autoMixTick(track: Track, positionMs: Long) {
+        if (fadeRemaining > 0) return
+        val incoming = upcoming
+        val next = incoming?.song ?: nextSong
+        val duration = (track.decoder.durationUs ?: 0L) / 1_000
+        if (next == null || duration <= 0) {
+            autoMix.invalidate()
+            _state.update { it.copy(transitionWindow = null) }
+            return
+        }
+        val outRate = deckRate(track)
+        val plan = autoMix.update(
+            outgoing = track.song,
+            incoming = next,
+            outgoingAnalysis = analyzer.analysisFor(track.song.videoId),
+            incomingAnalysis = analyzer.analysisFor(next.videoId),
+            outDurationSec = duration / 1_000.0,
+            inDurationSec = incoming?.decoder?.durationUs?.let { it / 1_000_000.0 }
+                ?: next.durationText.durationSeconds(),
+            deckOpen = incoming != null,
+            decodedSec = playhead.peek(framesWritten) / 1_000_000.0,
+            outRate = outRate,
+        )
+        publishMixWindow(track, plan, duration, outRate)
+        if (incoming == null) armAddonAt(next, (plan.mixOutTrackTime * 1_000).toLong(), positionMs)
+    }
+
+    private fun publishMixWindow(track: Track, plan: MixPlan, duration: Long, outRate: Double) {
+        val status = analysisStatus(track)
+        val markable = plan.style != StyleId.SEAM &&
+            status.current == TrackAnalysisState.ANALYSED &&
+            status.next in MEASURED_ENOUGH_TO_ENTER_ON
+        val end = plan.mixOutTrackTime + plan.durationSec * outRate
+        _state.update {
+            it.copy(
+                transitionWindow = if (markable) {
+                    TransitionWindow(
+                        start = (plan.mixOutTrackTime * 1_000.0 / duration).toFloat().coerceIn(0f, 1f),
+                        end = (end * 1_000.0 / duration).toFloat().coerceIn(0f, 1f),
+                    )
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
     /** Reads the playing deck, preserving a tempo buffer inherited from its incoming handoff. */
     private fun readCurrent(track: Track): FloatArray? {
         // An eased-out stretch whose held audio has all been played: back on the decoder itself.
@@ -909,7 +1098,7 @@ class DesktopPlaybackEngine(
         val block = tempo.take(DEFAULT_TEMPO_OUTPUT_SAMPLES)
         currentReadCount = tempo.outputCount
         advanceTempoEase(track, currentReadCount / sink.format.channels.coerceAtLeast(1))
-        if (track.tempoRate <= 1.0 && !track.tempoDrained) {
+        if (track.tempoRate == 1.0 && !track.tempoDrained) {
             // Nothing more is pushed from here; what the stretcher holds is queued unstretched and
             // the decoder takes over once it has played.
             tempo.finish()
@@ -975,15 +1164,18 @@ class DesktopPlaybackEngine(
         return converted
     }
 
-    /** Eases a promoted beatmatch stretch back by at most 0.75% on each beat. */
+    /** Eases a promoted beatmatch stretch, faster or slower, back to 1x; see [promoteUpcoming]. */
     private fun advanceTempoEase(track: Track, outputFrames: Int) {
-        if (track.tempoEaseStep <= 0.0 || outputFrames <= 0) return
+        if (track.tempoEaseStep == 0.0 || outputFrames <= 0) return
         track.tempoOutputFrames += outputFrames
-        while (track.tempoOutputFrames >= track.tempoEaseNextFrame && track.tempoRate > 1.0) {
-            track.tempoRate = (track.tempoRate - track.tempoEaseStep).coerceAtLeast(1.0)
+        while (track.tempoOutputFrames >= track.tempoEaseNextFrame && track.tempoRate != 1.0) {
+            val stepped = track.tempoRate + track.tempoEaseStep
+            track.tempoRate =
+                if (track.tempoEaseStep < 0) stepped.coerceAtLeast(1.0) else stepped.coerceAtMost(1.0)
+            if (kotlin.math.abs(track.tempoRate - 1.0) < TEMPO_SETTLED) track.tempoRate = 1.0
             track.tempoEaseNextFrame += track.tempoEaseEveryFrames
         }
-        if (track.tempoRate <= 1.0001) track.tempoRate = 1.0
+        if (track.tempoRate == 1.0) track.tempoEaseStep = 0.0
     }
 
     /** Widens one track's samples, unless the audio is Dolby Atmos. */
@@ -1024,19 +1216,20 @@ class DesktopPlaybackEngine(
 
     private fun promoteUpcoming() {
         val incoming = upcoming ?: return
-        val plan = activePlan
         activePlan = null
+        mixRender = null // BC3 hook
+        autoMix.reset()
         transitionEcho = null
         outgoingFilter.open()
         incomingFilter.open()
         current?.decoder?.close()
         current = incoming
-        if (incoming.tempo != null && incoming.tempoRate > 1.0) {
-            val steps = ceil((incoming.tempoRate - 1.0) / TEMPO_STEP_PER_BEAT).toInt().coerceAtLeast(1)
-            incoming.tempoEaseStep = (incoming.tempoRate - 1.0) / steps
-            incoming.tempoEaseEveryFrames = (
-                (plan?.beatSeconds ?: 0.0).takeIf { it > 0.0 } ?: EASE_FALLBACK_SECONDS
-                ).times(sink.format.sampleRate).toLong().coerceAtLeast(1L)
+        if (kotlin.math.abs(incoming.tempoRate - 1.0) < TEMPO_SETTLED) incoming.tempoRate = 1.0
+        if (incoming.tempo != null && incoming.tempoRate != 1.0) {
+            val steps = (EASE_BACK_SECONDS / EASE_STEP_SECONDS).toInt()
+            incoming.tempoEaseStep = (1.0 - incoming.tempoRate) / steps
+            incoming.tempoEaseEveryFrames =
+                (EASE_STEP_SECONDS * sink.format.sampleRate).toLong().coerceAtLeast(1L)
             incoming.tempoEaseNextFrame = incoming.tempoOutputFrames + incoming.tempoEaseEveryFrames
         }
         // The equalisers swap with the tracks they belong to. The incoming one has been filtering
@@ -1166,6 +1359,8 @@ class DesktopPlaybackEngine(
                 is Command.Start -> startTrack(command.track, command.playWhenReady)
                 is Command.ReplaceCurrent -> replaceCurrent(command.track, command.playWhenReady)
                 is Command.Upcoming -> {
+                    endMixNow() // BC3 hook
+                    autoMix.invalidate()
                     upcoming?.decoder?.close()
                     upcoming = command.track
                 }
@@ -1178,6 +1373,7 @@ class DesktopPlaybackEngine(
                         )
                         upcoming?.decoder?.close()
                         upcoming = track
+                        autoMix.invalidate() // BC3 hook
                         settleIncomingSearch(track.song)
                     } else {
                         // The blend began while it was opening: it is heard on the playing deck instead.
@@ -1188,6 +1384,10 @@ class DesktopPlaybackEngine(
                 is Command.SeekTo -> performSeek(command.millis)
                 Command.Reconfigure -> reconfigureSink()
                 Command.ClearUpcoming -> {
+                    // BC4 hook: past a blend's midpoint the incoming song is the one shown, so it takes over.
+                    if (displaySwitched) promoteUpcoming()
+                    mixRender = null // BC3 hook
+                    autoMix.invalidate()
                     upcoming?.decoder?.close()
                     upcoming = null
                     val wasBlending = fadeRemaining > 0
@@ -1195,6 +1395,8 @@ class DesktopPlaybackEngine(
                     if (wasBlending) endBlend()
                 }
                 Command.Flush -> {
+                    mixRender = null // BC3 hook
+                    autoMix.reset()
                     current?.decoder?.close()
                     current = null
                     upcoming?.decoder?.close()
@@ -1225,6 +1427,7 @@ class DesktopPlaybackEngine(
         sink.flush()
         framesWritten = sink.framesPlayed()
         activePlan = null
+        autoMix.invalidate() // BC3 hook
         transitionEcho = null
         outgoingFilter.open()
         incomingFilter.open()
@@ -1274,6 +1477,7 @@ class DesktopPlaybackEngine(
 
     /** Reopens the output on the current decoder, keeping the track playing. */
     private fun reconfigureSink() {
+        endMixNow() // BC3 hook
         val track = current ?: return
         val decoded = track.decoder.outputFormat
         // Where the next block written carries on from: what was queued on the old line is dropped
@@ -1331,6 +1535,8 @@ class DesktopPlaybackEngine(
         // the blend is finished on the spot and the seek lands on that one.
         if (displaySwitched && upcoming != null) promoteUpcoming()
         val track = current ?: return
+        endMixNow() // BC3 hook
+        autoMix.seeked(track.song.videoId, millis / 1_000.0)
         val landed = track.decoder.seek(millis * 1_000)
         // TEMP seek diagnostics.
         DesktopTrackLog.log("seek performed: ${millis}ms on '${track.song.title}' ${if (landed) "ok" else "FAILED"}")
@@ -1338,6 +1544,7 @@ class DesktopPlaybackEngine(
         // listener who has moved the playhead is past the handoff, so the ease ends here — as it
         // does on Android.
         track.dropTempo()
+        karaokeCut.reset() // BC4 hook
         sink.flush()
         framesWritten = sink.framesPlayed()
         speedProcessor?.reset()
@@ -1443,6 +1650,10 @@ class DesktopPlaybackEngine(
      * does not light the Automix animation unless analysis changed the style, cue or tempo.
      */
     private fun isSmartMixInProgress(): Boolean {
+        mixRender?.plan?.let { mix -> // BC3 hook
+            return automixEnabled && fadeRemaining > 0 && mix.style != StyleId.SEAM &&
+                (mix.style != StyleId.CROSSFADE || mix.mixInTrackTime > 0.0 || mix.rate != 1.0)
+        }
         val plan = activePlan ?: return false
         return automixEnabled && fadeRemaining > 0 && (
             plan.transitionStyle == TransitionStyle.DJ_BLEND ||
@@ -1459,6 +1670,11 @@ class DesktopPlaybackEngine(
     )
 
     private fun maybeStartCrossfade(track: Track, positionMs: Long) {
+        // BC3 hook: AutoMix plans here and starts from [blend], on the exact sample.
+        if (automixEnabled) {
+            autoMixTick(track, positionMs)
+            return
+        }
         val incoming = upcoming
         if (incoming == null) {
             // A next track not open yet — held back from read-ahead, or still resolving — is
@@ -1551,12 +1767,16 @@ class DesktopPlaybackEngine(
      * is armed the same distance before its end, so the hand-over is still gapless.
      */
     private fun armAddonUpcoming(song: Song, plan: TransitionPlan, positionMs: Long, duration: Long) {
-        if (awaitingArm.get() !== song) return
         val startMs = if (!plan.blocked && plan.fadeSeconds > 0) {
             (plan.transitionStart * 1_000).toLong()
         } else {
             duration - transitionSecondsFor(song) * 1_000L
         }
+        armAddonAt(song, startMs, positionMs)
+    }
+
+    private fun armAddonAt(song: Song, startMs: Long, positionMs: Long) {
+        if (awaitingArm.get() !== song) return
         if (startMs - positionMs > ADDON_ARM_LEAD_MS) return
         // Whichever of this thread and a newer [prepareNext] gets there first owns it.
         if (!awaitingArm.compareAndSet(song, null)) return
@@ -1701,8 +1921,9 @@ class DesktopPlaybackEngine(
 
         private const val MIX_END_PADDING_FRAMES = 2_048
         private const val DEFAULT_TEMPO_OUTPUT_SAMPLES = 4_096
-        private const val TEMPO_STEP_PER_BEAT = 0.0075
-        private const val EASE_FALLBACK_SECONDS = 0.5
+        private const val EASE_BACK_SECONDS = 24.0
+        private const val EASE_STEP_SECONDS = 0.25
+        private const val TEMPO_SETTLED = 0.0001
 
         /**
          * How far ahead of its transition a held-back addon track is resolved and opened. Android

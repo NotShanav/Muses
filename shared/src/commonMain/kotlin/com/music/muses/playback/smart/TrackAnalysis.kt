@@ -21,6 +21,8 @@
 
 package com.music.muses.playback.smart
 
+import com.music.muses.playback.automix.MixAnalysis
+
 /**
  * Stored offline analysis for one track, in that track's own timeline seconds.
  *
@@ -91,6 +93,8 @@ data class TrackAnalysis(
     val vocalActivityMask: List<Double> = emptyList(),
     /** Whole-track vocal likelihood, distinct from the per-sample [vocalActivityMask]. */
     val vocalProbability: Double = 0.0,
+    /** AutoMix's measurements; null when they could not be made. */
+    val mix: MixAnalysis? = null,
 ) {
     /**
      * Whether this analysis actually describes a track, as opposed to standing

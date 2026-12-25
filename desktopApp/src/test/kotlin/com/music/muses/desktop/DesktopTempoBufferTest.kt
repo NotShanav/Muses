@@ -33,6 +33,35 @@ class DesktopTempoBufferTest {
     }
 
     @Test
+    fun `a slow-down takes more wall time`() {
+        val tempo = DesktopTempoBuffer(channels, rate).apply { speed = 0.9f }
+        val source = tone(seconds = 2.0)
+        var offset = 0
+        while (offset < source.size) {
+            val count = minOf(4_096, source.size - offset)
+            tempo.push(source.copyOfRange(offset, offset + count), count)
+            offset += count
+        }
+
+        var rendered = 0
+        while (tempo.available > 0) {
+            tempo.take(4_096)
+            rendered += tempo.outputCount
+        }
+        val ratio = source.size.toDouble() / rendered
+        assertTrue(ratio in 0.86..0.96, "unexpected rendered rate $ratio")
+    }
+
+    @Test
+    fun `speed is held to the beatmatch range`() {
+        val tempo = DesktopTempoBuffer(channels, rate)
+        tempo.speed = 0.5f
+        assertEquals(DesktopTempoBuffer.MIN_SPEED, tempo.speed)
+        tempo.speed = 2f
+        assertEquals(DesktopTempoBuffer.MAX_SPEED, tempo.speed)
+    }
+
+    @Test
     fun `surplus survives block-sized reads`() {
         val tempo = DesktopTempoBuffer(channels, rate).apply { speed = 1.08f }
         val source = tone(seconds = 1.0)
@@ -76,7 +105,7 @@ class DesktopTempoBufferTest {
         // The ease stops a hair above 1x as often as not; at 1.0065x the drain once reached 8
         // frames before the start of what was held and threw on the audio thread.
         val source = tone(seconds = 3.0)
-        for (speed in floatArrayOf(1.0005f, 1.003f, 1.0065f, 1.0075f, 1.02f, 1.05f, 1.1f)) {
+        for (speed in floatArrayOf(0.9f, 0.95f, 0.9935f, 1.0005f, 1.003f, 1.0065f, 1.0075f, 1.02f, 1.05f, 1.1f, 1.25f)) {
             for (block in intArrayOf(1_920, 4_096, 8_192, 2_304)) {
                 val tempo = DesktopTempoBuffer(channels, rate).apply { this.speed = speed }
                 val pushed = (1.3 * rate).toInt() / block * block * channels

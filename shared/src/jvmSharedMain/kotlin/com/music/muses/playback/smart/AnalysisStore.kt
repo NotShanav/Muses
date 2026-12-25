@@ -1,5 +1,10 @@
 package com.music.muses.playback.smart
 
+import com.music.muses.playback.automix.BeatSide
+import com.music.muses.playback.automix.CamelotKey
+import com.music.muses.playback.automix.LocalGrid
+import com.music.muses.playback.automix.MixAnalysis
+import com.music.muses.playback.automix.VocalWindow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -198,6 +203,7 @@ class AnalysisStore(
         val lowEnergyCurve: List<StoredEnergy> = emptyList(),
         val vocalActivityMask: List<Double> = emptyList(),
         val vocalProbability: Double = 0.0,
+        val mix: StoredMix? = null,
     ) {
         fun toAnalysis(trackId: String) = TrackAnalysis(
             status = TrackAnalysis.STATUS_READY,
@@ -224,6 +230,7 @@ class AnalysisStore(
             lowEnergyCurve = lowEnergyCurve.map { it.toSample() },
             vocalActivityMask = vocalActivityMask,
             vocalProbability = vocalProbability,
+            mix = mix?.toMix(),
         )
 
         companion object {
@@ -250,6 +257,7 @@ class AnalysisStore(
                 lowEnergyCurve = analysis.lowEnergyCurve.map(StoredEnergy::of),
                 vocalActivityMask = analysis.vocalActivityMask.map(::round),
                 vocalProbability = analysis.vocalProbability,
+                mix = analysis.mix?.let(StoredMix::of),
             )
         }
     }
@@ -272,6 +280,92 @@ class AnalysisStore(
         }
     }
 
+    @Serializable
+    private data class StoredGrid(val bpm: Double, val interval: Double, val downbeat: Double, val confidence: Double) {
+        fun toGrid(): LocalGrid = LocalGrid(bpm, interval, downbeat, confidence)
+
+        companion object {
+            // Not rounded: a millisecond on the beat interval drifts over a whole track.
+            fun of(g: LocalGrid): StoredGrid =
+                StoredGrid(g.bpm, g.beatIntervalSec, g.firstDownbeatSec, g.gridConfidence)
+        }
+    }
+
+    @Serializable
+    private data class StoredSide(
+        val beats: List<Double>,
+        val downbeats: List<Double>,
+        val bpm: Double,
+        val confidence: Double,
+    ) {
+        fun toSide(): BeatSide = BeatSide(beats, downbeats, bpm, confidence)
+
+        companion object {
+            fun of(s: BeatSide): StoredSide =
+                StoredSide(s.beats.map(::round), s.downbeats.map(::round), s.bpm, s.confidence)
+        }
+    }
+
+    @Serializable
+    private data class StoredWindow(val start: Double, val fps: Double, val curve: List<Double>) {
+        fun toWindow(): VocalWindow = VocalWindow(start, fps, curve)
+
+        companion object {
+            // fps is exact: it places every frame.
+            fun of(w: VocalWindow): StoredWindow = StoredWindow(w.startSec, w.fps, w.curve.map(::round))
+        }
+    }
+
+    @Serializable
+    private data class StoredMix(
+        val headGrid: StoredGrid? = null,
+        val tailGrid: StoredGrid? = null,
+        val headBeats: StoredSide? = null,
+        val tailBeats: StoredSide? = null,
+        val vocals: List<StoredWindow> = emptyList(),
+        val audibleStartSec: Double = 0.0,
+        val audibleEndSec: Double = 0.0,
+        val energyCurve: List<Double> = emptyList(),
+        val camelotNumber: Int? = null,
+        val camelotLetter: String? = null,
+        val keyConfidence: Double = 0.0,
+        val introEndSec: Double? = null,
+        val outroStartSec: Double? = null,
+    ) {
+        fun toMix(): MixAnalysis = MixAnalysis(
+            headGrid = headGrid?.toGrid(),
+            tailGrid = tailGrid?.toGrid(),
+            headBeats = headBeats?.toSide(),
+            tailBeats = tailBeats?.toSide(),
+            vocals = vocals.map { it.toWindow() },
+            audibleStartSec = audibleStartSec,
+            audibleEndSec = audibleEndSec,
+            energyCurve = energyCurve,
+            camelot = camelotNumber?.let { n -> camelotLetter?.firstOrNull()?.let { CamelotKey(n, it) } },
+            keyConfidence = keyConfidence,
+            introEndSec = introEndSec,
+            outroStartSec = outroStartSec,
+        )
+
+        companion object {
+            fun of(m: MixAnalysis): StoredMix = StoredMix(
+                headGrid = m.headGrid?.let(StoredGrid::of),
+                tailGrid = m.tailGrid?.let(StoredGrid::of),
+                headBeats = m.headBeats?.let(StoredSide::of),
+                tailBeats = m.tailBeats?.let(StoredSide::of),
+                vocals = m.vocals.map(StoredWindow::of),
+                audibleStartSec = round(m.audibleStartSec),
+                audibleEndSec = round(m.audibleEndSec),
+                energyCurve = m.energyCurve.map(::round),
+                camelotNumber = m.camelot?.num,
+                camelotLetter = m.camelot?.letter?.toString(),
+                keyConfidence = m.keyConfidence,
+                introEndSec = m.introEndSec,
+                outroStartSec = m.outroStartSec,
+            )
+        }
+    }
+
     private companion object {
         const val DIRECTORY = "smart_analysis"
 
@@ -281,7 +375,7 @@ class AnalysisStore(
          * re-analysis costs seconds, and a beat grid interpreted under the wrong
          * assumptions is silently wrong for the life of the file.
          */
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
 
         /** A few thousand tracks' worth, at tens of kilobytes each. */
         const val MAX_ENTRIES = 2_000

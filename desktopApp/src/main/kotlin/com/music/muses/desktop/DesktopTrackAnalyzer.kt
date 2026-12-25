@@ -3,6 +3,8 @@ package com.music.muses.desktop
 import com.music.muses.data.model.Song
 import com.music.muses.data.settings.AutomixPerformanceMode
 import com.music.muses.data.settings.TrackAnalysisState
+import com.music.muses.playback.automix.MixAnalysis
+import com.music.muses.playback.smart.VocalTracker
 import com.music.muses.playback.smart.AnalysisStore
 import com.music.muses.playback.smart.BeatTracker
 import com.music.muses.playback.smart.MelSpectrogram
@@ -61,6 +63,13 @@ internal class DesktopTrackAnalyzer(
     private val beats by lazy {
         BeatTracker(
             modelPath = { DesktopAnalysisRuntime.modelPath(BeatTracker.MODEL_ASSET) },
+            inferenceThreads = { performance().inferenceThreads },
+        )
+    }
+
+    private val vocals by lazy {
+        VocalTracker(
+            modelPath = { DesktopAnalysisRuntime.modelPath(VocalTracker.MODEL_ASSET) },
             inferenceThreads = { performance().inferenceThreads },
         )
     }
@@ -183,14 +192,26 @@ internal class DesktopTrackAnalyzer(
         stream: DesktopStream,
         durationSeconds: Double,
     ): TrackAnalysis? {
-        val features = decode(stream, TrackFeatures.sampleRate)
-            ?.let { TrackFeatures.analyze(it, durationSeconds) }
-            ?: return null
+        val mono = decode(stream, TrackFeatures.sampleRate) ?: return null
+        val features = TrackFeatures.analyze(mono, durationSeconds) ?: return null
 
         if (stopped()) return null
         // The model runs at its own rate, so it gets its own decode rather than a resample of the
         // analyser's.
-        val grid = decode(stream, MelSpectrogram.sampleRate)?.let { beats.track(it) }
+        val pcm = decode(stream, MelSpectrogram.sampleRate)
+        val grid = pcm?.let { beats.track(it) }
+
+        if (stopped()) return null
+        // AutoMix's own measurements. A failure here keeps the rest of the analysis.
+        val mix: MixAnalysis? = runCatching {
+            DesktopMixAnalysis(
+                beats = beats,
+                vocals = vocals,
+                stopped = stopped,
+                decodeWindows = { rate, channels, windows -> decodeWindows(stream, rate, channels, windows) },
+            ).measure(mono, TrackFeatures.sampleRate, pcm, features)
+        }.onFailure { DesktopTrackLog.log("automix: mix measurements failed: ${it.message}") }.getOrNull()
+        if (stopped()) return null
 
         return TrackAnalysis(
             status = TrackAnalysis.STATUS_READY,
@@ -219,7 +240,57 @@ internal class DesktopTrackAnalyzer(
             lowEnergyCurve = features.lowEnergyCurve,
             vocalActivityMask = features.vocalActivityMask,
             vocalProbability = features.vocalProbability,
+            mix = mix,
         )
+    }
+
+    /**
+     * Only the asked stretches of the track, as interleaved float at [rate]: a whole stereo
+     * decode is far too large to hold. [windows] are (start, length) in seconds.
+     */
+    private fun decodeWindows(
+        stream: DesktopStream,
+        rate: Double,
+        channels: Int,
+        windows: List<Pair<Double, Double>>,
+    ): List<FloatArray>? {
+        val decoder = DesktopAudioDecoder()
+        val opened = decoder.open(
+            url = stream.url,
+            headers = stream.headers,
+            requested = DesktopPcmFormat(rate.toInt(), channels = channels, bytesPerSample = 4, isFloat = true),
+            windowed = stream.windowedReads,
+            transport = stream.transport,
+        )
+        if (opened.isFailure) {
+            decoder.close()
+            return null
+        }
+        return try {
+            // Positions count interleaved samples.
+            val starts: LongArray = LongArray(windows.size) { (windows[it].first * rate).toLong() * channels }
+            val out: List<FloatArray> = windows.map { FloatArray((it.second * rate).toInt() * channels) }
+            val filled = IntArray(windows.size)
+            val end: Long = windows.indices.maxOfOrNull { starts[it] + out[it].size } ?: 0L
+            var position = 0L
+            while (position < end) {
+                if (stopped()) return null
+                val block = decoder.readSamples() ?: break
+                val count = decoder.sampleCount
+                if (count <= 0) continue
+                for (i in windows.indices) {
+                    val from: Long = maxOf(position, starts[i])
+                    val to: Long = minOf(position + count, starts[i] + out[i].size)
+                    if (to <= from) continue
+                    block.copyInto(out[i], (from - starts[i]).toInt(), (from - position).toInt(), (to - position).toInt())
+                    filled[i] = (to - starts[i]).toInt()
+                }
+                position += count
+            }
+            out.mapIndexed { i, samples -> if (filled[i] == samples.size) samples else samples.copyOf(filled[i]) }
+        } finally {
+            decoder.close()
+        }
     }
 
     /** The whole track as mono float at [rate]. */

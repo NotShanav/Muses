@@ -58,6 +58,13 @@ internal object DesktopArtworkCache {
         val url = requested
         if (url.isNullOrBlank()) return null
         images.get(url)?.let { return it }
+        // A downloaded song's cover is on disk, at whatever size was asked for.
+        runCatching {
+            DesktopDownloadLibrary.shared.coverFor(url)?.let { java.nio.file.Files.readAllBytes(it).decodeToImageBitmap() }
+        }.getOrNull()?.let {
+            images.put(url, it)
+            return it
+        }
         return runCatching {
             URI(url).toURL().openConnection().apply {
                 connectTimeout = 10_000

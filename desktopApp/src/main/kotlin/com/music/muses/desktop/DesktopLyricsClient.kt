@@ -74,6 +74,13 @@ object DesktopLyricsClient {
         // the feature being off.
         if (asked.isEmpty()) return Result.failure(IllegalStateException("No lyrics sources are enabled"))
 
+        // Saved with the download: works offline, unless one provider was asked for by name.
+        if (only == null) {
+            DesktopDownloadLibrary.shared.lyrics(song.videoId)?.let {
+                return Result.success(DesktopLyrics("Downloaded", it))
+            }
+        }
+
         val cacheKey = "${song.videoId}|$durationMs|${only.orEmpty()}"
         cache[cacheKey]?.takeIf { System.currentTimeMillis() - it.createdAt < CACHE_TTL_MS }?.let { return it.result }
 
@@ -101,6 +108,11 @@ object DesktopLyricsClient {
         }
         cache[cacheKey] = Cached(System.currentTimeMillis(), result)
         return result
+    }
+
+    /** Drops remembered answers for one track. */
+    internal fun forget(videoId: String) {
+        cache.keys.removeIf { it.startsWith("$videoId|") }
     }
 
     /** The words inside the file this track plays from, when it plays from one. */

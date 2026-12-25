@@ -299,6 +299,7 @@ import com.music.muses.data.model.durationMillis
 import com.music.muses.data.model.isSameTrackAs
 import com.music.muses.data.model.withoutRepeatsOf
 import com.music.muses.data.settings.AutomixPerformanceMode
+import com.music.muses.playback.automix.AUTOMIX_BARS // BC3 hook
 import com.music.muses.data.settings.LastPlayerScreen
 import com.music.muses.data.settings.SmartAnalysis
 import com.music.muses.data.settings.TrackAnalysisState
@@ -621,7 +622,7 @@ fun MusesDesktopApp() {
     LaunchedEffect(Unit) { snapshotFlow { overlays.anyDialogOpen }.collect { DesktopEdgePanel.setDialogOpen(it) } }
     // EDGE 3 hook: publishes the saved side panel settings, syncs the tray and honours "start in side panel mode".
     LaunchedEffect(Unit) { DesktopEdgeSettings.start() }
-    var downloads by remember { mutableStateOf(persistence.downloads()) }
+    var downloads by remember { mutableStateOf(DesktopDownloadLibrary.shared.load(persistence)) } // BC1 hook
     var localSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     val downloadQueue by DesktopDownloadQueue.active.collectAsState()
     val downloadInProgress = downloadQueue.keys
@@ -665,6 +666,10 @@ fun MusesDesktopApp() {
                 .getOrDefault(AutomixPerformanceMode.BALANCED),
         )
     }
+    var automixBars by remember { // BC3 hook
+        mutableStateOf(persistence.string("automix_bars", "16").toIntOrNull()?.takeIf { it in AUTOMIX_BARS } ?: 16)
+    }
+    var mixAlbumTracks by remember { mutableStateOf(persistence.boolean("automix_mix_album", false)) } // BC3 hook
     var shuffle by remember { mutableStateOf(persistence.boolean("shuffle", false)) }
     var repeatMode by remember {
         mutableStateOf(
@@ -1172,8 +1177,7 @@ fun MusesDesktopApp() {
     fun removeDownload(song: Song) {
         scope.launch {
             withContext(Dispatchers.IO) { DesktopDownloadManager.delete(song) }
-            downloads = downloads.filterNot { it.videoId == song.videoId }
-            persistence.saveDownloads(downloads)
+            downloads = downloads.filterNot { it.videoId == song.videoId } // BC1 hook
         }
     }
 
@@ -1677,6 +1681,10 @@ fun MusesDesktopApp() {
     LaunchedEffect(automixPerformance) {
         playbackEngine.setAutomixPerformance(automixPerformance)
     }
+    LaunchedEffect(automixBars, mixAlbumTracks) { // BC3 hook
+        playbackEngine.setAutoMixBars(automixBars)
+        playbackEngine.setMixAlbumTracks(mixAlbumTracks)
+    }
     // Every one of the seven settings renders the same curve, so they are collected together
     // rather than destructured — seven sources of one tuning is seven chances to read them in the
     // wrong order.
@@ -1700,9 +1708,10 @@ fun MusesDesktopApp() {
     // the next song at a different moment and be dragged back by a correcting seek. The transition a
     // party shares is the plain one. The settings themselves are left alone and come back after.
     val inParty = partyState.inParty
-    LaunchedEffect(automix, crossfadeSeconds, inParty, audioQuality, selectedSong?.videoId, queue, liveQueue.index, shuffle, repeatMode) {
-        playbackEngine.setAutomixEnabled(automix && !inParty)
-        playbackEngine.setCrossfadeSeconds(if (inParty) 0 else crossfadeSeconds)
+    val karaokeOn by DesktopKaraokeSettings.enabled.collectAsState() // BC4 hook: AutoMix and crossfade pause under Karaoke.
+    LaunchedEffect(automix, crossfadeSeconds, inParty, karaokeOn, audioQuality, selectedSong?.videoId, queue, liveQueue.index, shuffle, repeatMode) {
+        playbackEngine.setAutomixEnabled(automix && !inParty && !karaokeOn)
+        playbackEngine.setCrossfadeSeconds(if (inParty || karaokeOn) 0 else crossfadeSeconds)
         // Exactly what Next would play, so a crossfade can never blend into anything else. Shuffle
         // is already the queue's order; picking "the first track that is not this one" under it
         // blended into a song from history whenever the current one was not at the top.
@@ -2536,17 +2545,12 @@ fun MusesDesktopApp() {
         DesktopAnalysisRuntime.ensureStarted()
         DesktopHorizontalScroll.install()
         localSongs = withContext(Dispatchers.IO) { DesktopLocalMusic.scan() }
-        // A download record is a claim about a folder this app does not own, so it can outlive the
-        // file it names. Checked once at startup rather than trusted: a stale entry showed the
-        // track as downloaded, refused to fetch it again, and then would not play.
-        val onDisk = withContext(Dispatchers.IO) { DesktopDownloadManager.verified(downloads) }
-        if (onDisk.size != downloads.size) {
-            DesktopTrackLog.log(
-                "downloads: ${downloads.size - onDisk.size} recorded file(s) are gone; forgetting them",
-            )
-            downloads = onDisk
-            persistence.saveDownloads(onDisk)
+        // A record can outlive its file, so deleted ones are forgotten here. An unreachable folder is kept.
+        downloads = withContext(Dispatchers.IO) { // BC1 hook
+            DesktopDownloadLibrary.shared.prune()
+            DesktopDownloadLibrary.shared.load(persistence)
         }
+        DesktopDownloadLibrary.shared.startBackfill() // BC1 hook
         loadHome()
     }
 
@@ -2566,8 +2570,7 @@ fun MusesDesktopApp() {
     // every row's tick read from.
     LaunchedEffect(Unit) {
         DesktopDownloadQueue.finished.collect { saved ->
-            downloads = (listOf(saved) + downloads.filterNot { it.videoId == saved.videoId }).take(200)
-            persistence.saveDownloads(downloads)
+            downloads = listOf(saved) + downloads.filterNot { it.videoId == saved.videoId } // BC1 hook
         }
     }
 
@@ -4008,6 +4011,16 @@ fun MusesDesktopApp() {
                                     onAutomixPerformanceChange = {
                                         automixPerformance = it
                                         persistence.saveString("automix_performance", it.name)
+                                    },
+                                    automixBars = automixBars, // BC3 hook
+                                    onAutomixBarsChange = {
+                                        automixBars = it
+                                        persistence.saveString("automix_bars", it.toString())
+                                    },
+                                    mixAlbumTracks = mixAlbumTracks,
+                                    onMixAlbumTracksChange = {
+                                        mixAlbumTracks = it
+                                        persistence.saveBoolean("automix_mix_album", it)
                                     },
                                     shuffle = shuffle,
                                     onShuffleChange = ::setShuffle,
@@ -6377,6 +6390,10 @@ private fun DesktopSettingsScreen(
     onAutomixChange: (Boolean) -> Unit,
     automixPerformance: AutomixPerformanceMode,
     onAutomixPerformanceChange: (AutomixPerformanceMode) -> Unit,
+    automixBars: Int, // BC3 hook
+    onAutomixBarsChange: (Int) -> Unit,
+    mixAlbumTracks: Boolean,
+    onMixAlbumTracksChange: (Boolean) -> Unit,
     shuffle: Boolean,
     onShuffleChange: (Boolean) -> Unit,
     repeatMode: DesktopRepeatMode,
@@ -6556,6 +6573,33 @@ private fun DesktopSettingsScreen(
                         automix,
                         onAutomixChange,
                     )
+                    if (automix) { // BC3 hook
+                        val blendTitle = DesktopStrings["automix_blend_length", "Blend length"]
+                        val blendSubtitle = DesktopStrings["automix_blend_length_subtitle", "The longest a mix may run"]
+                        if (settingsRowVisible(blendTitle, blendSubtitle)) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                                Text(blendTitle, fontWeight = FontWeight.Medium)
+                                Text(blendSubtitle, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AUTOMIX_BARS.forEach { bars ->
+                                        FilterChip(
+                                            colors = desktopChipColors(),
+                                            selected = automixBars == bars,
+                                            onClick = { onAutomixBarsChange(bars) },
+                                            label = { Text("$bars bars") },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        SettingsToggle(
+                            DesktopStrings["automix_mix_album", "Mix album tracks"],
+                            DesktopStrings["automix_mix_album_subtitle", "Mix songs from one album instead of playing them gapless"],
+                            mixAlbumTracks,
+                            onMixAlbumTracksChange,
+                        )
+                    }
                     if (settingsRowVisible(DesktopStrings["automix_performance", "Automix performance"], DesktopStrings["automix_performance_subtitle", "Sets how much CPU background analysis may use"])) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                             Text(DesktopStrings["automix_performance", "Automix performance"], fontWeight = FontWeight.Medium)
@@ -7375,6 +7419,13 @@ private fun DesktopSettingsScreen(
                 val handoffOn by DesktopHandoffSettings.enabled.collectAsState() // HANDOFF H5 hook
                 val devOn by DesktopDevMode.enabled.collectAsState() // DEV D5 hook
                 val deskLyricsOn = DesktopDeskLyrics.config.collectAsState().value.enabled // DESKLYRICS DL1 hook
+                val karaokeFold by DesktopKaraokeSettings.enabled.collectAsState() // BC4 hook
+                SettingsGroup("Karaoke (experimental)", foldEnabled = karaokeFold) { // BC4 hook
+                    DesktopKaraokeSettingsRows(
+                        rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },
+                        toggle = { title, subtitle, checked, onChange -> SettingsToggle(title, subtitle, checked, onChange) },
+                    )
+                }
                 if (DesktopPlatform.isWindows) SettingsGroup(DesktopStrings["desk_lyrics_group", "Desktop lyrics (experimental)"], foldEnabled = deskLyricsOn) { // DESKLYRICS DL1 hook
                     DesktopDeskLyricsSettingsRows(
                         rowVisible = { title, subtitle -> settingsRowVisible(title, subtitle) },

@@ -75,6 +75,9 @@ object VocalSpectrogram {
     @JvmStatic private external fun nativeFftSize(): Int
 }
 
+/** One window's vocal mask: 8 bits a cell, [channel][bin][frame]. */
+class VocalMask(val values: ByteArray, val frames: Int)
+
 /**
  * Vocal-presence tracking with open-unmix's "vocals" target (Stöter & Liutkus, Inria/SigSep).
  *
@@ -256,6 +259,47 @@ class VocalTracker(
             curve[frame] = if (count > 0) (sum / count).toFloat() else 0f
         }
         return curve
+    }
+
+    /**
+     * BC4 hook: the whole mask of one window for Karaoke, quantised to 8 bits, laid out
+     * [channel][bin][frame] over the window's own frames; [track] keeps only a band average.
+     * Null when unavailable.
+     */
+    fun maskWindow(left: FloatArray, right: FloatArray, rate: Double): VocalMask? {
+        if (!VocalSpectrogram.available) return null
+        val resampledLeft = MelSpectrogram.resample(left, rate, VocalSpectrogram.sampleRate) ?: return null
+        val resampledRight = MelSpectrogram.resample(right, rate, VocalSpectrogram.sampleRate) ?: return null
+        val spectrogram = VocalSpectrogram.compute(resampledLeft, resampledRight) ?: return null
+        if (spectrogram.frames > FIXED_FRAMES) return null
+        val active = session() ?: return null
+
+        return runCatching {
+            val bins: Int = spectrogram.bins
+            val frames: Int = spectrogram.frames
+            val backing = ByteBuffer
+                .allocateDirect(VocalSpectrogram.CHANNELS * bins * FIXED_FRAMES * Float.SIZE_BYTES)
+                .order(ByteOrder.nativeOrder())
+            fillFixedFrames(backing.asFloatBuffer(), spectrogram.values, bins, frames)
+            val shape = longArrayOf(1, VocalSpectrogram.CHANNELS.toLong(), bins.toLong(), FIXED_FRAMES.toLong())
+            OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), backing.asFloatBuffer(), shape).use { tensor ->
+                active.run(mapOf(active.inputNames.first() to tensor)).use { outputs ->
+                    val target: FloatBuffer = (outputs.get(0) as OnnxTensor).floatBuffer
+                    val mix: FloatBuffer = backing.asFloatBuffer()
+                    val values = ByteArray(VocalSpectrogram.CHANNELS * bins * frames)
+                    for (row in 0 until VocalSpectrogram.CHANNELS * bins) {
+                        for (frame in 0 until frames) {
+                            val index = row * FIXED_FRAMES + frame
+                            val mixValue: Float = mix.get(index)
+                            val ratio: Float =
+                                if (mixValue > 1e-9f) (target.get(index) / mixValue).coerceIn(0f, 1f) else 0f
+                            values[row * frames + frame] = (ratio * 255f + 0.5f).toInt().toByte()
+                        }
+                    }
+                    VocalMask(values, frames)
+                }
+            }
+        }.onFailure { AnalysisLog.warn("Karaoke mask failed", it) }.getOrNull()
     }
 
     fun release() {

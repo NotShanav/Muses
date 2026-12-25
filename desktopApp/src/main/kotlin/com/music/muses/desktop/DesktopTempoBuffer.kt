@@ -3,7 +3,7 @@ package com.music.muses.desktop
 /**
  * Keeps a deck's pitch-preserving stretcher and its surplus output together.
  *
- * A sped-up decoder does not produce exactly one output block for every input block. The FIFO lets
+ * A stretched decoder does not produce exactly one output block for every input block. The FIFO lets
  * the mixer request exactly the outgoing block size without allocating or dropping the excess,
  * and survives promotion so the incoming song continues seamlessly after the handoff.
  */
@@ -17,7 +17,7 @@ internal class DesktopTempoBuffer(channels: Int, sampleRate: Int) {
     var speed: Float
         get() = processor.speed
         set(value) {
-            processor.speed = value.coerceIn(1f, 1.1f)
+            processor.speed = value.coerceIn(MIN_SPEED, MAX_SPEED)
         }
 
     val available: Int get() = queuedCount
@@ -64,5 +64,11 @@ internal class DesktopTempoBuffer(channels: Int, sampleRate: Int) {
         }
         System.arraycopy(samples, 0, queued, queuedStart + queuedCount, count)
         queuedCount += count
+    }
+
+    companion object {
+        /** AutoMix's beatmatch range: a tenth slower to a quarter faster. */
+        const val MIN_SPEED = 0.9f
+        const val MAX_SPEED = 1.25f
     }
 }

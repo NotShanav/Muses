@@ -22,6 +22,17 @@ object DesktopDownloadManager {
         song: Song,
         quality: String = DesktopPersistence().string("download_quality", "LOSSLESS"),
         onProgress: (downloaded: Long, total: Long?) -> Unit = { _, _ -> },
+    ): Result<Song> = fetchAudio(song, quality, onProgress).onSuccess { saved ->
+        runCatching {
+            DesktopDownloadLibrary.shared.add(saved)
+            DesktopDownloadLibrary.shared.fetchExtrasLater(saved.videoId)
+        }
+    }
+
+    private suspend fun fetchAudio(
+        song: Song,
+        quality: String,
+        onProgress: (downloaded: Long, total: Long?) -> Unit,
     ): Result<Song> {
         val job = currentCoroutineContext()[Job]
         if (job != null) activeJobs[song.videoId] = job
@@ -30,8 +41,7 @@ object DesktopDownloadManager {
             val stream = DesktopMusicSources.resolve(song, quality, forDownload = true).getOrThrow()
             // New installs use Music/Muses. A folder an earlier build already made is kept, because
             // the download index stores each file by its full path.
-            val music = Path.of(System.getProperty("user.home"), "Music")
-            val directory = DesktopLegacyMigration.existingDownloadsDir(music) ?: music.resolve("Muses")
+            val directory = DesktopDownloadLibrary.folder()
             Files.createDirectories(directory)
             val safeName = buildString {
                 append(song.artist)
@@ -141,8 +151,9 @@ object DesktopDownloadManager {
         val path = song.localPath?.let { runCatching { Path.of(it) }.getOrNull() }
             ?: song.localUri?.takeIf { it.startsWith("file:") }
                 ?.let { runCatching { Path.of(URI(it)) }.getOrNull() }
-            ?: return null
-        return path.takeIf { Files.isRegularFile(it) && runCatching { Files.size(it) > 0 }.getOrDefault(false) }
+        return path?.takeIf { Files.isRegularFile(it) && runCatching { Files.size(it) > 0 }.getOrDefault(false) }
+            // A row from a playlist or search carries no path; the download index knows it by id.
+            ?: DesktopDownloadLibrary.shared.audioPath(song.videoId)
     }
 
     /** Whether [song] is really on this computer, rather than merely recorded as being. */
@@ -158,10 +169,14 @@ object DesktopDownloadManager {
 
     /** Deletes the file saved for [song]. Returns whether there was one to delete. */
     fun delete(song: Song): Boolean {
-        val file = savedFile(song) ?: return false
-        return runCatching { Files.deleteIfExists(file) }
-            .onFailure { DesktopTrackLog.log("could not delete the download of '${song.title}': ${it.message}") }
-            .getOrDefault(false)
+        val deleted: Boolean = savedFile(song)?.let { file ->
+            runCatching { Files.deleteIfExists(file) }
+                .onFailure { DesktopTrackLog.log("could not delete the download of '${song.title}': ${it.message}") }
+                .getOrDefault(false)
+        } ?: false
+        // The cover and lyrics go with it.
+        DesktopDownloadLibrary.shared.remove(song.videoId)
+        return deleted
     }
 
     private fun DesktopStreamFormat.fileExtension(): String {
