@@ -801,6 +801,28 @@ Real Windows check (fonts for non-Latin scripts, frame cost, animation smoothnes
 ### Exact next step
 Build the desktop app on Windows, then pick each new style from the tray and try left, right, pause, seek and Reduce animations.
 
+### Owner's report (26 Dec 2026)
+DL5 is built, tested on Windows and working, both parts, all styles. The "NOT compiled" and "Real Windows check" notes above for DL1 to DL5 are history.
+
+## DL6 Comic styles and Ctrl+Alt+scroll resize (NOT compiled by Gradle, NOT run on Windows)
+### Did
+Comic bubbles, Animated text bubbles (the lab's "Text bubbles", renamed) and Verse captions, ported from `Muses_comic_lyrics_lab.html`. Water is dropped. Ctrl+Alt+scroll resizes any style, 50 to 200 %, 6 % a notch; in Alternate each side keeps its own size and spot.
+Compiled with kotlinc 2.2.0 against stand-ins for the rest of the app: the desktop lyrics files (controller and Windows code included) build, 18 tests pass, and 140 frames of the older styles at default size are pixel-identical to before. New styles checked in rendered frames only. Settings UI (two strings changed) not compiled.
+### Files
+New: `DesktopDeskLyricsComic.kt`, Bangers and Comic Neue fonts with licences in `resources/desklyrics/`. Edited: `DesktopDeskLyrics{,Model,Scene,Column,Windows,SettingsUi}.kt`, the test, `NOTICE.md`, `HANDOFF.md`. Lyric fetching, timing and pronunciation code untouched.
+### Deleted
+None.
+### Decisions
+Resize re-lays the text out (sharp), about the side's outer edge. Below 100 % the window keeps its size. A column enlarged past 100 % may reach into the clock area.
+The wheel needs a low-level mouse hook because the panes are click-through. It exists only while Ctrl+Alt are held, on its own thread, and swallows the wheel only over lyrics on the bare desktop, so desktop icons do not zoom.
+Comic styles have no dark backdrop. Letters bounce one by one only in Latin, Greek and Cyrillic; other scripts move word by word so joined letters stay whole. Pronunciation shows as a smaller row under the line.
+Verse captions in Alternate scatter round the screen as in the lab, in two overlapping panes (left and right of the middle). Reflection is centred, so it has one size and spot. Auto does not pick the new styles.
+The lab's frame-rate and sync sliders were not ported (fixed at 11 fps for the bubbles and captions).
+### Deferred
+Frame cost on the laptop: in a one-core sandbox Verse captions took about 15 to 20 ms a frame at 100 % and 50 ms at 200 %.
+### Exact next step
+Build on Windows. For each new style try Left, Right and Alternate; drag and Ctrl+Alt+scroll each side; scroll over empty desktop (icons should zoom as usual with Ctrl); pause, seek, Reduce animations.
+
 ## PLAYER MOTION + KARAOKE BUTTON (not compiled)
 - PlayerExtras.kt: karaoke button hook, menu anchor, skip direction, Modifier.trackChange.
 - LandscapePlayer.kt: panes slide; with lyrics/queue up, credits, seek and transport dock under the sleeve.
@@ -809,3 +831,17 @@ Build the desktop app on Windows, then pick each new style from the tray and try
 - Not done: menu close animation, portrait layout.
 - Pill to full screen: DesktopPlayerSheet blooms from the pill, cover flies to the sleeve (close reverses it; drag still slides).
 - Pill motion: DesktopPillMotion.kt (skip conveyor, play/pause morph), stronger hover, title slide (liquid). Art transition: controls stay visible, 320 ms reveal, no artwork rebuild (classic pill).
+
+## DL7 Style picker with pictures (NOT compiled by Gradle, NOT run on Windows)
+### Did
+Settings > Experimental > Desktop lyrics: the sideways row of style chips is now a grid (2 to 5 columns) at the top of the group. Each tile is a still picture of the style writing its own name. Pictures are drawn once per run by the real scene code (`DeskStylePreview`), so no image files to keep in step.
+### Files
+New: `DesktopDeskLyricsPreview.kt`. Edited: `DesktopDeskLyricsSettingsUi.kt`, `DesktopDeskLyricsComic.kt` (wobble cache made thread safe), `DesktopDeskLyricsTest.kt`, `HANDOFF.md`.
+### Checked
+Preview renderer compiled with kotlinc 2.2.0 and all 13 pictures looked at. Compose UI and the new test not compiled.
+### Exact next step
+Build on Windows. Open the group, check the grid at a narrow and a wide window, pick a few styles, search "verse" in Settings.
+
+
+## DL8 Tray side panel (NOT built by Gradle, NOT run on Windows)
+Desktop lyrics in the tray popup now opens beside the menu (left or right by room) with a 4-column style grid; picking keeps it open. `DesktopTrayPopup.kt` and the preview cache. Compiled with kotlinc against stubs and rendered headless. Next: on Windows check side, scaling and click-away.

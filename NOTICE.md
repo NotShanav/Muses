@@ -16,3 +16,4 @@ Cormorant Garamond (SIL Open Font License 1.1; Inter, Caveat and Cormorant are s
 fonts) and Special Elite (Apache License 2.0), all from github.com/google/fonts.
 Also for the column styles, both OFL 1.1: Instrument Serif Italic and Bricolage Grotesque ExtraBold (a static instance),
 plus static Medium and Bold instances of Inter.
+For the comic styles, both OFL 1.1: Bangers and Comic Neue (Bold and Bold Italic).

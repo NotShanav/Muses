@@ -3,12 +3,19 @@ package com.music.muses.desktop
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.Kernel32
+import com.sun.jna.platform.win32.WinDef.LPARAM
+import com.sun.jna.platform.win32.WinDef.LRESULT
+import com.sun.jna.platform.win32.WinDef.WPARAM
+import com.sun.jna.platform.win32.WinUser
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.PointerByReference
 import com.sun.jna.win32.StdCallLibrary
 import com.sun.jna.win32.W32APIOptions
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * The desktop layer: click-through layered top-level windows kept just above the desktop window
@@ -131,10 +138,13 @@ internal object DeskWin {
     class Layer private constructor(
         private val window: Pointer,
         private val dc: Pointer,
-        private val bitmap: Pointer,
-        private val bits: Pointer,
-        val pane: DeskPane,
+        private var bitmap: Pointer,
+        private var bits: Pointer,
+        pane: DeskPane,
     ) {
+        var pane = pane
+            private set
+
         val hostName = "desktop (separate window)"
 
         private var shown = false
@@ -155,6 +165,18 @@ internal object DeskWin {
         }
 
         fun alive(): Boolean = user.IsWindow(window)
+
+        /** Swaps in a bitmap of the new size and keeps the window, so resizing does not flicker. */
+        fun resize(to: DeskPane): Boolean {
+            val (next, pixels) = surface(to) ?: return false
+            gdi.SelectObject(dc, next)
+            gdi.DeleteObject(bitmap)
+            bitmap = next
+            bits = pixels
+            pane = to
+            place()
+            return true
+        }
 
         /**
          * Keeps the window directly above the desktop. "Show desktop" raises the desktop over
@@ -210,6 +232,18 @@ internal object DeskWin {
                     EX_LAYERED or EX_TRANSPARENT or EX_NOACTIVATE or EX_TOOLWINDOW, "Static", "Muses desktop lyrics",
                     WS_POPUP or WS_DISABLED, pane.x, pane.y, pane.width, pane.height, null, null, null, null,
                 ) ?: return null
+                val dc = gdi.CreateCompatibleDC(null)
+                val made = surface(pane)
+                if (dc == null || made == null) {
+                    user.DestroyWindow(window)
+                    return null
+                }
+                gdi.SelectObject(dc, made.first)
+                own.add(window)
+                return Layer(window, dc, made.first, made.second, pane).also { it.place() }
+            }
+
+            private fun surface(pane: DeskPane): Pair<Pointer, Pointer>? {
                 val info = Memory(44).apply {
                     clear()
                     setInt(0, 40)
@@ -218,16 +252,9 @@ internal object DeskWin {
                     setShort(12, 1)
                     setShort(14, 32)
                 }
-                val dc = gdi.CreateCompatibleDC(null)
                 val bits = PointerByReference()
-                val bitmap = gdi.CreateDIBSection(null, info, 0, bits, null, 0)
-                if (dc == null || bitmap == null) {
-                    user.DestroyWindow(window)
-                    return null
-                }
-                gdi.SelectObject(dc, bitmap)
-                own.add(window)
-                return Layer(window, dc, bitmap, bits.value, pane).also { it.place() }
+                val bitmap = gdi.CreateDIBSection(null, info, 0, bits, null, 0) ?: return null
+                return bitmap to bits.value
             }
         }
     }
@@ -277,6 +304,75 @@ internal object DeskWin {
             val w = minOf(r[2], pane.x + pane.width) - maxOf(r[0], pane.x)
             val h = minOf(r[3], pane.y + pane.height) - maxOf(r[1], pane.y)
             w > 0 && h > 0 && w.toLong() * h >= area * 9 / 10
+        }
+    }
+}
+
+/**
+ * Ctrl + Alt + wheel over the lyrics. The panes are click-through, so no window of ours is sent
+ * the wheel; a low-level hook reads it, and swallows it so the desktop icons do not zoom too.
+ *
+ * The hook is in place only while Ctrl + Alt are held, on its own thread, so drawing a frame
+ * never delays the mouse.
+ */
+internal object DeskWheel {
+    private const val WM_MOUSEWHEEL = 0x020A
+
+    /** The layer under the pointer, or -1 to leave the wheel to whoever is there. */
+    @Volatile var target = -1
+
+    /** Wheel movement not yet applied, 120 to a notch; a touchpad sends smaller steps. */
+    private val moved = AtomicInteger()
+
+    // Held here so the callback is not garbage collected while Windows still calls it.
+    private var callback: WinUser.LowLevelMouseProc? = null
+
+    private class Run {
+        @Volatile var on = true
+    }
+
+    private var run: Run? = null
+
+    fun take(): Int = moved.getAndSet(0)
+
+    fun listen(on: Boolean) {
+        if (on == (run != null)) return
+        if (!on) {
+            run?.on = false
+            run = null
+            target = -1
+            moved.set(0)
+            return
+        }
+        val mine = Run()
+        run = mine
+        thread(isDaemon = true, name = "muses-desk-lyrics-wheel") {
+            runCatching { hook(mine) }.onFailure { DesktopTrackLog.log("desktop lyrics: wheel not read: $it") }
+        }
+    }
+
+    private fun hook(mine: Run) {
+        val user32 = com.sun.jna.platform.win32.User32.INSTANCE
+        val proc = object : WinUser.LowLevelMouseProc {
+            override fun callback(nCode: Int, wParam: WPARAM, info: WinUser.MSLLHOOKSTRUCT): LRESULT {
+                if (nCode >= 0 && wParam.toInt() == WM_MOUSEWHEEL && mine.on && target >= 0 &&
+                    DeskWin.keyDown(0x11) && DeskWin.keyDown(0x12)
+                ) {
+                    moved.addAndGet((info.mouseData shr 16).toShort().toInt())
+                    return LRESULT(1)
+                }
+                return user32.CallNextHookEx(null, nCode, wParam, LPARAM(Pointer.nativeValue(info.pointer)))
+            }
+        }
+        callback = proc
+        val handle = user32.SetWindowsHookEx(WinUser.WH_MOUSE_LL, proc, Kernel32.INSTANCE.GetModuleHandle(null), 0) ?: return
+        try {
+            while (mine.on) {
+                DeskWin.rest(50)
+                DeskWin.pump()
+            }
+        } finally {
+            user32.UnhookWindowsHookEx(handle)
         }
     }
 }

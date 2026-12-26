@@ -16,6 +16,9 @@ internal enum class DeskStyle(val label: String) {
     MAGAZINE("Magazine"),
     TEXTS("Text messages"),
     WINDOWS("Window lights"),
+    COMIC("Comic bubbles"),
+    BUBBLES("Animated text bubbles"),
+    VERSE("Verse captions"),
 }
 
 internal enum class DeskSide(val label: String) { LEFT("Left"), RIGHT("Right"), ALTERNATE("Alternate each line") }
@@ -223,4 +226,23 @@ internal object DeskGenre {
     /** A style the listener picked always wins. */
     fun resolve(picked: DeskStyle, genre: String?, title: String, album: String?): DeskStyle =
         if (picked != DeskStyle.AUTO) picked else styleFor(genre, title, album)
+}
+
+/** Ctrl + Alt + wheel: how big each side is drawn. */
+internal object DeskResize {
+    const val MIN = 0.5f
+    const val MAX = 2f
+
+    /** The names positions and sizes are saved under, one per pane, left first. */
+    fun sides(style: DeskStyle, side: DeskSide): List<String> = when {
+        style == DeskStyle.REFLECTION -> listOf("CENTRE")
+        side == DeskSide.ALTERNATE -> listOf("LEFT", "RIGHT")
+        else -> listOf(side.name)
+    }
+
+    /** [delta] is raw wheel movement, 120 to a notch; each notch is 6 %. */
+    fun wheel(size: Float, delta: Int): Float =
+        (size * Math.pow(1.06, delta / 120.0).toFloat()).coerceIn(MIN, MAX)
+
+    fun parse(saved: String): Float = saved.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(MIN, MAX) ?: 1f
 }

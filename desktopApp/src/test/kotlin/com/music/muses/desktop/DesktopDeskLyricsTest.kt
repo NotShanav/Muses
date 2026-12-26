@@ -109,4 +109,52 @@ class DesktopDeskLyricsTest {
     fun loveWordsLightRed() {
         listOf(0f, 0.3f, 0.9f).forEach { assertTrue(DeskLightsLook.colour(it, true).let { c -> c.red > c.green + 30 }) }
     }
+
+    @Test
+    fun joinedScriptsAreNeverSplitIntoLetters() {
+        assertEquals(1, DeskComicLook.units("प्यार").size)
+        assertEquals(1, DeskComicLook.units("사랑해").size)
+        assertEquals(4, DeskComicLook.units("LOVE").size)
+        assertEquals(4, DeskComicLook.units("CAFE\u0301").size)
+    }
+
+    @Test
+    fun syllablesCoverEveryLetterOnce() {
+        listOf("FORGETTING", "THE", "STRENGTH", "DOWN...", "I'M", "A").forEach { word ->
+            assertEquals(word.indices.toList(), DeskComicLook.syllables(word).flatMap { it.toList() }, word)
+        }
+    }
+
+    @Test
+    fun versePlansAreRepeatableAndDoNotRepeatAtOnce() {
+        val counts = List(40) { 1 + it % 6 }
+        val a = DeskComicLook.plans(counts)
+        assertEquals(a.map { it.kind to it.zone }, DeskComicLook.plans(counts).map { it.kind to it.zone })
+        assertTrue((1 until a.size).all { a[it].zone != a[it - 1].zone && a[it].palette != a[it - 1].palette })
+    }
+
+    @Test
+    fun eachSideHasItsOwnSizeWithinLimits() {
+        assertEquals(listOf("LEFT", "RIGHT"), DeskResize.sides(DeskStyle.COMIC, DeskSide.ALTERNATE))
+        assertEquals(listOf("CENTRE"), DeskResize.sides(DeskStyle.REFLECTION, DeskSide.ALTERNATE))
+        assertEquals(1.06f, DeskResize.wheel(1f, 120), 0.001f)
+        assertEquals(DeskResize.MAX, DeskResize.wheel(2f, 1200))
+        assertEquals(DeskResize.MIN, DeskResize.wheel(0.5f, -1200))
+        assertEquals(1f, DeskResize.parse(""))
+        assertEquals(1f, DeskResize.parse("NaN"))
+    }
+
+    @Test
+    fun everyStyleHasAPicture() {
+        DeskStyle.entries.forEach { style ->
+            val picture = DeskStylePreview.render(style)
+            assertEquals(DeskStylePreview.WIDTH, picture.width)
+            assertEquals(DeskStylePreview.HEIGHT, picture.height)
+            // Something bright was painted on the dark tile.
+            val painted = (0 until picture.height).any { y ->
+                (0 until picture.width).any { x -> (picture.getRGB(x, y) shr 8 and 0xFF) > 160 }
+            }
+            assertTrue(painted, "${style.name} is blank")
+        }
+    }
 }

@@ -18,29 +18,51 @@ internal class DeskScene(
     val style: DeskStyle,
     private val config: DeskConfig,
     private val screen: DeskScreen,
+    /** The listener's resize of this side; 1 is the style's own size. */
+    private val zoom: Float = 1f,
 ) {
-    private val s = screen.scale
+    private val s = screen.scale * zoom
     private val pad = (24 * s).toInt().coerceAtLeast(8)
     private val blocks = HashMap<Int, DeskBlock>()
     private val mirrors = HashMap<Int, java.awt.image.BufferedImage>()
     private val sungIndex: Map<Int, Int> = lines.indices.filter { !lines[it].isGap }.withIndex().associate { it.value to it.index }
     private val centred = style == DeskStyle.REFLECTION
 
-    private val tallest = (screen.workBottom - screen.workTop) * 0.5f
+    private val tallest = (screen.workBottom - screen.workTop) * (0.5f * zoom).coerceAtMost(0.9f)
     private val columns: DeskColumn? = if (style != DeskStyle.FOCUS && style != DeskStyle.MAGAZINE) null
     else DeskColumn(style, s, tallest) { i -> lineText(i) }
     private val lights: DeskLights? = if (style != DeskStyle.WINDOWS) null else DeskLights(s, tallest) { i -> lineText(i) }
     private val chat: DeskChat? = if (style != DeskStyle.TEXTS) null
     else DeskChat(s, tallest * 0.6f, { i -> lineText(i) }) { i -> (sungIndex[i] ?: 0) % 2 == 1 }
+    private val comic: DeskComic? = if (!style.isComic) null
+    else DeskComic(
+        style, s, zoom, screen, config, lines.size,
+        { i -> lines[i].isGap },
+        { i -> lines[i].timeMs },
+        { i -> lineText(i) },
+        { i -> (sungIndex[i] ?: 0) % 2 == 1 },
+    ) { right -> column(right) }
+    private val drawn = ArrayList<java.awt.Rectangle>()
+
+    /** Where the lyrics of [pane] can be grabbed or scrolled, in pane pixels. */
+    fun hits(pane: DeskPane): List<java.awt.Rectangle> {
+        if (comic != null) return drawn
+        val (x, width) = column(pane.right)
+        return listOf(java.awt.Rectangle(x - pane.x, 0, width, pane.height))
+    }
 
     fun panes(): List<DeskPane> {
         val top = screen.workTop
         val height = screen.workBottom - screen.workTop
         if (centred) {
             val y = (screen.height * if (config.keepClearOfClock) config.clock.bottom else 0.5f).toInt()
-            return listOf(DeskPane((screen.width * 0.18f).toInt(), (screen.width * 0.64f).toInt(), y, screen.workBottom - y, false, true))
+            val width = (screen.width * 0.64f * zoom.coerceAtLeast(1f)).toInt().coerceAtMost(screen.width)
+            return listOf(DeskPane((screen.width - width) / 2, width, y, screen.workBottom - y, false, true))
         }
-        val width = (screen.width * 0.34f).toInt()
+        // Scattered captions reach past the middle, so their two halves overlap.
+        val share = if (style == DeskStyle.VERSE && config.side == DeskSide.ALTERNATE) 0.66f else 0.34f
+        // A pane only ever grows: a smaller one would cut off the column it holds.
+        val width = (screen.width * share * zoom.coerceAtLeast(1f)).toInt().coerceAtMost(screen.width)
         val left = DeskPane(0, width, top, height, false, false)
         val right = DeskPane(screen.width - width, width, top, height, true, false)
         return when (config.side) {
@@ -59,7 +81,7 @@ internal class DeskScene(
     /** Left edge and width of the text column, stopping short of the clock. */
     private fun column(right: Boolean): Pair<Int, Int> {
         val w = screen.width
-        if (centred) return (w * 0.22f).toInt() to (w * 0.56f).toInt()
+        if (centred) return resized(w * 0.22f, w * 0.56f, 0.5f)
         var x = w * (if (style.isColumn) (if (right) 0.67f else 0.03f) else if (right) 0.72f else 0.04f)
         var width = w * (if (style.isColumn) 0.30f else 0.25f)
         if (config.keepClearOfClock) {
@@ -69,7 +91,14 @@ internal class DeskScene(
             }
             if (!right) width = minOf(width, w * config.clock.left - x)
         }
-        return x.toInt() to width.coerceAtLeast(w * 0.12f).toInt()
+        return resized(x, width.coerceAtLeast(w * 0.12f), if (right) 1f else 0f)
+    }
+
+    /** A column widened by [zoom] about its anchored edge: 0 left, 0.5 middle, 1 right. */
+    private fun resized(x: Float, width: Float, anchor: Float): Pair<Int, Int> {
+        if (zoom == 1f) return x.toInt() to width.toInt()
+        val wide = (width * zoom).coerceAtMost(screen.width * 0.96f)
+        return (x + (width - wide) * anchor).coerceIn(0f, screen.width - wide).toInt() to wide.toInt()
     }
 
     /** What line [i] shows and the reading under it, after the pronunciation settings. */
@@ -103,7 +132,8 @@ internal class DeskScene(
             style,
             column(onRight(i)).second,
             s,
-            (screen.workBottom - screen.workTop) * (if (style == DeskStyle.POSTER) 0.64f else if (centred) 0.2f else 0.42f),
+            (screen.workBottom - screen.workTop) *
+                ((if (style == DeskStyle.POSTER) 0.64f else if (centred) 0.2f else 0.42f) * zoom).coerceAtMost(0.9f),
             onRight(i),
         )
     }
@@ -163,6 +193,11 @@ internal class DeskScene(
         val prev = if (index < 0) -1 else if (sung) DeskTiming.neighbour(lines, index, -1) else DeskTiming.neighbour(lines, index + 1, -1)
         val next = DeskTiming.neighbour(lines, index, 1)
         fun here(i: Int) = if (i >= 0 && onRight(i) == pane.right) i else -1
+        comic?.let { comic ->
+            drawn.clear()
+            comic.draw(g, pane, index, positionMs, if (stepped && !reduced) sinceMs else Float.MAX_VALUE, reduced, drawn)
+            return
+        }
         chat?.let { chat ->
             val gone = ArrayList<Int>()
             var at = prev

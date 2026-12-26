@@ -15,9 +15,9 @@ import kotlin.math.roundToInt
  * Sizes are for a 1919 px wide screen and are multiplied by the screen's scale.
  */
 
-/** The newer styles share a 30 % column; Text messages and Window lights draw it themselves. */
+/** The newer styles share a 30 % column; all but the first two draw it themselves. */
 internal val DeskStyle.isColumn: Boolean
-    get() = this == DeskStyle.FOCUS || this == DeskStyle.MAGAZINE || this == DeskStyle.TEXTS || this == DeskStyle.WINDOWS
+    get() = this == DeskStyle.FOCUS || this == DeskStyle.MAGAZINE || this == DeskStyle.TEXTS || this == DeskStyle.WINDOWS || isComic
 
 /** One line's words: what is shown, and the reading for it (empty when off). */
 internal class DeskLineText(val words: List<DeskWord>, val reading: List<DeskWord>)
